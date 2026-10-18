@@ -346,22 +346,8 @@
 
                                 {/* Role Switcher */}
                                 <div className="flex items-center bg-navy-800 rounded-lg px-2 py-1 border border-navy-700 text-xs">
-                                    <span className="text-slate-400 mr-1 hidden sm:inline">Role:</span>
-                                    <select 
-                                        value={role} 
-                                        onChange={(e) => {
-                                            setRole(e.target.value);
-                                            showToast(`Switched view to ${e.target.value} Role`);
-                                        }}
-                                        className="bg-transparent text-emerald-300 font-semibold focus:outline-none cursor-pointer"
-                                    >
-                                        <option value="Homeowner" className="bg-navy-900 text-white">Homeowner</option>
-                                        <option value="Engineer" className="bg-navy-900 text-white">Civil Engineer</option>
-                                        <option value="Contractor" className="bg-navy-900 text-white">Contractor</option>
-                                        <option value="Worker" className="bg-navy-900 text-white">Construction Worker</option>
-                                        <option value="Supplier" className="bg-navy-900 text-white">Material Supplier</option>
-                                        <option value="Admin" className="bg-navy-900 text-white">Admin</option>
-                                    </select>
+                                    <span className="text-xs text-slate-300 hidden sm:inline">{authUser.name} · {authUser.role}</span>
+                                    <button onClick={handleLogout} className="rounded bg-navy-700 px-3 py-1 text-xs hover:bg-navy-600">Log out</button>
                                 </div>
 
                                 {/* Dark/Light Toggle */}
