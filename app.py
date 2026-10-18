@@ -2,6 +2,7 @@ from __future__ import annotations
 import json, os, sqlite3, re, sys, getpass
 from datetime import datetime, timezone, timedelta
 import hashlib, time
+from urllib.parse import urlsplit
 from functools import wraps
 from pathlib import Path
 from flask import Flask, jsonify, request, send_file, session, g
@@ -31,8 +32,15 @@ def reject_cross_origin_writes():
     # available for trusted non-browser clients; authentication is still required.
     if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'} and request.path.startswith('/api/'):
         origin = request.headers.get('Origin')
-        if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
-            return jsonify(error='Cross-origin request blocked.'), 403
+        if origin:
+            parsed_origin = urlsplit(origin)
+            expected_scheme = 'https' if os.environ.get('RENDER') else request.scheme
+            if (parsed_origin.scheme != expected_scheme
+                    or not parsed_origin.netloc
+                    or parsed_origin.netloc.lower() != request.host.lower()
+                    or parsed_origin.path not in ('', '/')
+                    or parsed_origin.query or parsed_origin.fragment):
+                return jsonify(error='Cross-origin request blocked.'), 403
     return None
 
 
