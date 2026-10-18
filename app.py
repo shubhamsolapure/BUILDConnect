@@ -106,7 +106,7 @@ def register():
                 (name, email, generate_password_hash(password), role, 'pending', now())
             )
             user_id = cur.lastrowid
-            row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+            row = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
     except sqlite3.IntegrityError:
         return jsonify(error='An account with this email already exists. Please log in.'), 409
     return jsonify(message='Registration received. An Admin must approve your account before you can log in.'), 202
@@ -367,7 +367,7 @@ def create_first_admin():
             raise SystemExit('An Admin already exists; refusing to create another bootstrap Admin.')
     name = input('Admin display name: ').strip()[:100]
     email = input('Admin email: ').strip().lower()[:254]
-    if not name or not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email):
+    if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
         raise SystemExit('A name and valid email are required.')
     password = getpass.getpass('Admin password (minimum 14 characters): ')
     confirm = getpass.getpass('Confirm Admin password: ')
