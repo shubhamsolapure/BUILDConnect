@@ -233,13 +233,13 @@
                         setWorkers(data.workers || INITIAL_WORKERS);
                         setSurplus(data.surplus || INITIAL_SURPLUS);
                         setIssues(data.issues || INITIAL_ISSUES);
-                    } else {
+                    } else if (authUser.role === 'Admin') {
                         return fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})});
                     }
                 }).catch(err => console.error('Backend load failed:', err)).finally(() => setServerReady(true));
             }, [authUser]);
             useEffect(() => {
-                if (!authUser || !serverReady) return;
+                if (!authUser || authUser.role !== 'Admin' || !serverReady) return;
                 fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})})
                     .catch(err => console.error('Backend save failed:', err));
             }, [projects, workers, surplus, issues, serverReady, authUser]);
