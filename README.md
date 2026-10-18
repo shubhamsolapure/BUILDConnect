@@ -9,6 +9,22 @@ Flask + SQLite backend for the supplied React-in-a-single-HTML-file frontend, wi
 3. Flask checks consent and phone format, attempts the Twilio send, and records the outcome in SQLite. A successful API response means Twilio accepted the request, not that the phone received it.
 4. `GET /api/work-offers` returns recent offer attempts. Keep this endpoint private before production use.
 
+
+## Authentication (new)
+
+- Register at the sign-in screen with a name, email, role, and password of at least 10 characters.
+- Passwords are stored as Werkzeug password hashes, never as plaintext. Login establishes a server-signed Flask session cookie; the cookie is HttpOnly and SameSite=Lax. HTTPS deployments should set \`SESSION_COOKIE_SECURE=true\`.
+- Set a long, random \`SECRET_KEY\` in Render's environment settings. Do not use the local-development fallback secret in production.
+- The API routes for shared state, requests, events, and work offers now require a logged-in session. Only Homeowner, Engineer, and Contractor accounts can submit work offers. Admin cannot be self-selected at registration.
+- This is an initial authentication layer, not a complete production security review. The app's main project/worker/material data is still shared across authenticated accounts, and object-level ownership, email verification, password reset, login rate limiting, full CSRF protection, and automated STOP handling still need implementation before real users or sensitive data are used.
+- Existing anonymous API clients will receive HTTP 401 from protected routes. The health endpoint remains public.
+
+Required Render environment variables:
+\`\`\`text
+SECRET_KEY=<long-random-secret>
+SESSION_COOKIE_SECURE=true
+\`\`\`
+
 ## Run locally on Windows
 
 From the folder containing `app.py` and `requirements.txt`, run:
