@@ -184,8 +184,8 @@ def health():
     return jsonify(status='ok', service='BUILDConnect API', database='sqlite', timestamp=now())
 
 
-@login_required
 @app.get('/api/state')
+@login_required
 def get_state():
     with connect_db() as db:
         row = db.execute('SELECT payload, updated_at FROM app_state WHERE id=1').fetchone()
@@ -196,8 +196,8 @@ def get_state():
     return jsonify(data)
 
 
-@login_required
 @app.put('/api/state')
+@login_required
 def put_state():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -219,8 +219,8 @@ def put_state():
     return jsonify(ok=True, updated_at=stamp, counts={k: len(v) for k,v in payload.items()})
 
 
-@login_required
 @app.post('/api/requests')
+@login_required
 def create_request():
     data = request.get_json(silent=True) or {}
     kind = str(data.get('kind', '')).strip()[:80]
@@ -238,16 +238,16 @@ def create_request():
     return jsonify(ok=True, id=request_id, message='Request saved. No SMS, phone call, or external message was sent.'), 201
 
 
-@login_required
 @app.get('/api/requests')
+@login_required
 def list_requests():
     with connect_db() as db:
         rows = db.execute('SELECT id,kind,target,details,created_at FROM requests ORDER BY id DESC LIMIT 100').fetchall()
     return jsonify(items=[{**dict(r), 'details': json.loads(r['details'])} for r in rows])
 
 
-@login_required
 @app.get('/api/events')
+@login_required
 def list_events():
     with connect_db() as db:
         rows = db.execute('SELECT id,event,payload,created_at FROM api_events ORDER BY id DESC LIMIT 50').fetchall()
@@ -291,8 +291,8 @@ def send_work_notification(phone, channel, body, template_vars=None):
     return client.messages.create(from_=sender, to=phone, body=body)
 
 
-@login_required
 @app.post('/api/work-offers')
+@login_required
 def create_work_offer():
     if g.current_user['role'] not in {'Homeowner', 'Engineer', 'Contractor'}:
         return jsonify(error='Only homeowners, engineers, or contractors can send work offers.'), 403
@@ -346,8 +346,8 @@ def create_work_offer():
                    message='Notification submitted to Twilio. This does not guarantee delivery; check provider status.'), 201
 
 
-@login_required
 @app.get('/api/work-offers')
+@login_required
 def list_work_offers():
     with connect_db() as db:
         rows = db.execute('''SELECT id,worker_name,channel,job_title,city,wage,status,provider_sid,error,created_at
