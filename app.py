@@ -5,7 +5,7 @@ import hashlib, time
 from urllib.parse import urlsplit
 from functools import wraps
 from pathlib import Path
-from flask import Flask, jsonify, request, send_file, session, g
+from flask import Flask, jsonify, request, send_file, send_from_directory, session, g
 from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -24,6 +24,12 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'true' if os.environ.get('RENDER') else 'false').lower() == 'true',
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
 )
+
+
+@app.get('/googleeb914e7eae3a79f3.html')
+def google_search_console_verification():
+    # Serve Google's exact verification file from the app root.
+    return send_from_directory(BASE_DIR, 'googleeb914e7eae3a79f3.html', mimetype='text/html')
 
 
 @app.before_request
