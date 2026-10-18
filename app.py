@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, os, sqlite3, re
+import json, os, sqlite3, re, sys, getpass
 from datetime import datetime, timezone, timedelta
 from functools import wraps
 from pathlib import Path
@@ -35,7 +35,12 @@ def init_db():
             email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL)''')
+        columns = {row['name'] for row in db.execute('PRAGMA table_info(users)').fetchall()}
+        if 'status' not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
+        db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
         db.execute('''CREATE TABLE IF NOT EXISTS app_state (
             id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
             updated_at TEXT NOT NULL)''')
@@ -58,7 +63,7 @@ def now():
 
 
 def safe_user(row):
-    return {'id': row['id'], 'name': row['name'], 'email': row['email'], 'role': row['role']}
+    return {'id': row['id'], 'name': row['name'], 'email': row['email'], 'role': row['role'], 'status': row['status']}
 
 
 def login_required(view):
@@ -68,10 +73,13 @@ def login_required(view):
         if not user_id:
             return jsonify(error='Authentication required. Please log in.'), 401
         with connect_db() as db:
-            user = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+            user = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
         if not user:
             session.clear()
             return jsonify(error='Session expired. Please log in again.'), 401
+        if user['status'] != 'approved':
+            session.clear()
+            return jsonify(error='Account approval is required.'), 403
         g.current_user = safe_user(user)
         return view(*args, **kwargs)
     return wrapped
@@ -94,17 +102,14 @@ def register():
     try:
         with connect_db() as db:
             cur = db.execute(
-                'INSERT INTO users(name,email,password_hash,role,created_at) VALUES(?,?,?,?,?)',
-                (name, email, generate_password_hash(password), role, now())
+                'INSERT INTO users(name,email,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?)',
+                (name, email, generate_password_hash(password), role, 'pending', now())
             )
             user_id = cur.lastrowid
             row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
     except sqlite3.IntegrityError:
         return jsonify(error='An account with this email already exists. Please log in.'), 409
-    session.clear()
-    session['user_id'] = row['id']
-    session.permanent = True
-    return jsonify(user=safe_user(row)), 201
+    return jsonify(message='Registration received. An Admin must approve your account before you can log in.'), 202
 
 
 @app.post('/api/auth/login')
@@ -116,6 +121,8 @@ def login():
         row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
     if not row or not isinstance(password, str) or not check_password_hash(row['password_hash'], password):
         return jsonify(error='Invalid email or password.'), 401
+    if row['status'] != 'approved':
+        return jsonify(error='Your account is awaiting Admin approval. Please try again after it is approved.'), 403
     session.clear()
     session['user_id'] = row['id']
     session.permanent = True
@@ -132,7 +139,32 @@ def who_am_i():
     if not row:
         session.clear()
         return jsonify(user=None), 200
+    if row['status'] != 'approved':
+        session.clear()
+        return jsonify(user=None), 200
     return jsonify(user=safe_user(row))
+
+
+@app.get('/api/admin/pending-users')
+@login_required
+def pending_users():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        rows = db.execute("SELECT id,name,email,role,created_at FROM users WHERE status='pending' ORDER BY id").fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/admin/users/<int:user_id>/approve')
+@login_required
+def approve_user(user_id):
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        cur = db.execute("UPDATE users SET status='approved' WHERE id=? AND role!='Admin' AND status='pending'", (user_id,))
+    if cur.rowcount != 1:
+        return jsonify(error='Pending user not found.'), 404
+    return jsonify(ok=True, message='User approved.')
 
 
 @app.post('/api/auth/logout')
@@ -329,5 +361,31 @@ def too_large(_error):
 
 init_db()
 
+def create_first_admin():
+    with connect_db() as db:
+        if db.execute("SELECT 1 FROM users WHERE role='Admin' LIMIT 1").fetchone():
+            raise SystemExit('An Admin already exists; refusing to create another bootstrap Admin.')
+    name = input('Admin display name: ').strip()[:100]
+    email = input('Admin email: ').strip().lower()[:254]
+    if not name or not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email):
+        raise SystemExit('A name and valid email are required.')
+    password = getpass.getpass('Admin password (minimum 14 characters): ')
+    confirm = getpass.getpass('Confirm Admin password: ')
+    if len(password) < 14 or password != confirm:
+        raise SystemExit('Passwords must match and be at least 14 characters.')
+    with connect_db() as db:
+        try:
+            db.execute("INSERT INTO users(name,email,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?)",
+                       (name, email, generate_password_hash(password), 'Admin', 'approved', now()))
+        except sqlite3.IntegrityError:
+            raise SystemExit('That email already exists; no Admin was created.')
+    print('First Admin created successfully.')
+
+
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')
+    if len(sys.argv) == 2 and sys.argv[1] == 'create-first-admin':
+        create_first_admin()
+    elif len(sys.argv) > 1:
+        raise SystemExit('Usage: python app.py [create-first-admin]')
+    else:
+        app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')
