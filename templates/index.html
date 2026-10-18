@@ -134,6 +134,9 @@
             const [authPassword, setAuthPassword] = useState('');
             const [authRole, setAuthRole] = useState('Homeowner');
             const [authError, setAuthError] = useState('');
+            const [authNotice, setAuthNotice] = useState('');
+            const [pendingUsers, setPendingUsers] = useState([]);
+            const [approvalError, setApprovalError] = useState('');
 
             useEffect(() => {
                 fetch('/api/me').then(r => r.json()).then(data => {
@@ -145,6 +148,7 @@
             const handleAuthSubmit = async (event) => {
                 event.preventDefault();
                 setAuthError('');
+                setAuthNotice('');
                 setAuthLoading(true);
                 const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
                 const payload = authMode === 'register'
@@ -158,9 +162,14 @@
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Authentication failed.');
+                    setAuthPassword('');
+                    if (response.status === 202) {
+                        setAuthNotice(data.message || 'Registration submitted. Wait for Admin approval before logging in.');
+                        setAuthMode('login');
+                        return;
+                    }
                     setAuthUser(data.user);
                     setRole(data.user.role);
-                    setAuthPassword('');
                 } catch (error) {
                     setAuthError(error.message || 'Could not connect to the server.');
                 } finally {
@@ -174,6 +183,23 @@
                     setRole('Homeowner');
                     setServerReady(false);
                 }
+            };
+
+            useEffect(() => {
+                if (!authUser || authUser.role !== 'Admin') return;
+                fetch('/api/admin/pending-users').then(r => r.json()).then(d => {
+                    if (!d.items) throw new Error(d.error || 'Could not load pending accounts.');
+                    setPendingUsers(d.items);
+                }).catch(e => setApprovalError(e.message));
+            }, [authUser]);
+
+            const approveAccount = async (id) => {
+                try {
+                    const response = await fetch(`/api/admin/users/${id}/approve`, {method:'POST'});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Approval failed.');
+                    setPendingUsers(users => users.filter(user => user.id !== id));
+                } catch (e) { setApprovalError(e.message); }
             };
 
             // Theme state
@@ -257,6 +283,7 @@
                                 <p className="mt-2 text-sm text-slate-500">{authMode === 'login' ? 'Log in to your construction workspace' : 'Create your BUILDConnect account'}</p>
                             </div>
                             {authError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{authError}</div>}
+                            {authNotice && <div role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{authNotice}</div>}
                             {authMode === 'register' && <>
                                 <label className="block text-sm font-medium text-slate-700">Full name
                                     <input required maxLength="100" value={authName} onChange={e => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete="name" />
@@ -299,6 +326,8 @@
                             <span className="font-medium text-sm">{toastMessage}</span>
                         </div>
                     )}
+
+                    {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
 
                     {/* TOP NAVBAR */}
                     <header className="sticky top-0 z-40 bg-navy-900 text-white border-b border-navy-800 shadow-md">
