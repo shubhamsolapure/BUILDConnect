@@ -25,6 +25,17 @@ app.config.update(
 )
 
 
+@app.before_request
+def reject_cross_origin_writes():
+    # Browser writes must originate from this site. Requests without Origin remain
+    # available for trusted non-browser clients; authentication is still required.
+    if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'} and request.path.startswith('/api/'):
+        origin = request.headers.get('Origin')
+        if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
+            return jsonify(error='Cross-origin request blocked.'), 403
+    return None
+
+
 @app.after_request
 def add_security_headers(response):
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
@@ -239,6 +250,8 @@ def get_state():
 @app.put('/api/state')
 @login_required
 def put_state():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Only Admins can modify shared application data.'), 403
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Expected a JSON object.'), 400
