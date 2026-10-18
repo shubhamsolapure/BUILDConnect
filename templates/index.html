@@ -125,6 +125,57 @@
 
         // --- MAIN APP COMPONENT ---
         function App() {
+
+            const [authUser, setAuthUser] = useState(null);
+            const [authLoading, setAuthLoading] = useState(true);
+            const [authMode, setAuthMode] = useState('login');
+            const [authName, setAuthName] = useState('');
+            const [authEmail, setAuthEmail] = useState('');
+            const [authPassword, setAuthPassword] = useState('');
+            const [authRole, setAuthRole] = useState('Homeowner');
+            const [authError, setAuthError] = useState('');
+
+            useEffect(() => {
+                fetch('/api/me').then(r => r.json()).then(data => {
+                    setAuthUser(data.user || null);
+                    if (data.user) setRole(data.user.role);
+                }).catch(() => setAuthUser(null)).finally(() => setAuthLoading(false));
+            }, []);
+
+            const handleAuthSubmit = async (event) => {
+                event.preventDefault();
+                setAuthError('');
+                setAuthLoading(true);
+                const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+                const payload = authMode === 'register'
+                    ? {name: authName, email: authEmail, password: authPassword, role: authRole}
+                    : {email: authEmail, password: authPassword};
+                try {
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Authentication failed.');
+                    setAuthUser(data.user);
+                    setRole(data.user.role);
+                    setAuthPassword('');
+                } catch (error) {
+                    setAuthError(error.message || 'Could not connect to the server.');
+                } finally {
+                    setAuthLoading(false);
+                }
+            };
+
+            const handleLogout = async () => {
+                try { await fetch('/api/auth/logout', {method: 'POST'}); } finally {
+                    setAuthUser(null);
+                    setRole('Homeowner');
+                    setServerReady(false);
+                }
+            };
+
             // Theme state
             const [darkMode, setDarkMode] = useState(false);
             
@@ -149,7 +200,8 @@
             // Load and persist application data through the Flask backend (SQLite).
             const [serverReady, setServerReady] = useState(false);
             useEffect(() => {
-                fetch('/api/state').then(r => r.json()).then(data => {
+                if (!authUser) { setServerReady(false); return; }
+                fetch('/api/state').then(r => { if (!r.ok) throw new Error('Could not load saved state.'); return r.json(); }).then(data => {
                     if (data && data.initialized) {
                         setProjects(data.projects || INITIAL_PROJECTS);
                         setWorkers(data.workers || INITIAL_WORKERS);
@@ -159,12 +211,12 @@
                         return fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})});
                     }
                 }).catch(err => console.error('Backend load failed:', err)).finally(() => setServerReady(true));
-            }, []);
+            }, [authUser]);
             useEffect(() => {
-                if (!serverReady) return;
+                if (!authUser || !serverReady) return;
                 fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})})
                     .catch(err => console.error('Backend save failed:', err));
-            }, [projects, workers, surplus, issues, serverReady]);
+            }, [projects, workers, surplus, issues, serverReady, authUser]);
 
             // Dark Mode toggle side effect
             useEffect(() => {
@@ -193,6 +245,49 @@
             };
 
             const currentProject = projects.find(p => p.id === selectedProjId) || projects[0];
+            if (authLoading) {
+                return <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-700">Loading BUILDConnect…</div>;
+            }
+            if (!authUser) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4 py-10">
+                        <form onSubmit={handleAuthSubmit} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl space-y-5">
+                            <div className="text-center">
+                                <div className="text-3xl font-bold text-slate-900">BUILD<span className="text-emerald-600">Connect</span></div>
+                                <p className="mt-2 text-sm text-slate-500">{authMode === 'login' ? 'Log in to your construction workspace' : 'Create your BUILDConnect account'}</p>
+                            </div>
+                            {authError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{authError}</div>}
+                            {authMode === 'register' && <>
+                                <label className="block text-sm font-medium text-slate-700">Full name
+                                    <input required maxLength="100" value={authName} onChange={e => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete="name" />
+                                </label>
+                                <label className="block text-sm font-medium text-slate-700">Account type
+                                    <select value={authRole} onChange={e => setAuthRole(e.target.value)} className="mt-1 w-full rounded-lg border p-3">
+                                        <option>Homeowner</option><option>Engineer</option><option>Contractor</option><option>Worker</option><option>Supplier</option>
+                                    </select>
+                                </label>
+                            </>}
+                            <label className="block text-sm font-medium text-slate-700">Email
+                                <input type="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete="email" />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">Password
+                                <input type="password" required minLength={authMode === 'register' ? 10 : 1} value={authPassword} onChange={e => setAuthPassword(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} />
+                                {authMode === 'register' && <span className="mt-1 block text-xs text-slate-500">Use at least 10 characters.</span>}
+                            </label>
+                            <button disabled={authLoading} type="submit" className="w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+                                {authLoading ? 'Please wait…' : authMode === 'login' ? 'Log in' : 'Create account'}
+                            </button>
+                            <p className="text-center text-sm text-slate-600">
+                                {authMode === 'login' ? "Don't have an account? " : 'Already registered? '}
+                                <button type="button" onClick={() => {setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthError('');}} className="font-semibold text-emerald-700 underline">
+                                    {authMode === 'login' ? 'Create account' : 'Log in'}
+                                </button>
+                            </p>
+                            <p className="text-xs leading-5 text-slate-400">Prototype notice: account access is enabled, but the platform still uses shared demo workspace data. Avoid entering real personal or confidential information until data ownership and privacy controls are completed.</p>
+                        </form>
+                    </div>
+                );
+            }
 
             return (
                 <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100">
@@ -251,22 +346,8 @@
 
                                 {/* Role Switcher */}
                                 <div className="flex items-center bg-navy-800 rounded-lg px-2 py-1 border border-navy-700 text-xs">
-                                    <span className="text-slate-400 mr-1 hidden sm:inline">Role:</span>
-                                    <select 
-                                        value={role} 
-                                        onChange={(e) => {
-                                            setRole(e.target.value);
-                                            showToast(`Switched view to ${e.target.value} Role`);
-                                        }}
-                                        className="bg-transparent text-emerald-300 font-semibold focus:outline-none cursor-pointer"
-                                    >
-                                        <option value="Homeowner" className="bg-navy-900 text-white">Homeowner</option>
-                                        <option value="Engineer" className="bg-navy-900 text-white">Civil Engineer</option>
-                                        <option value="Contractor" className="bg-navy-900 text-white">Contractor</option>
-                                        <option value="Worker" className="bg-navy-900 text-white">Construction Worker</option>
-                                        <option value="Supplier" className="bg-navy-900 text-white">Material Supplier</option>
-                                        <option value="Admin" className="bg-navy-900 text-white">Admin</option>
-                                    </select>
+                                    <span className="text-xs text-slate-300 hidden sm:inline">{authUser.name} · {authUser.role}</span>
+                                    <button onClick={handleLogout} className="rounded bg-navy-700 px-3 py-1 text-xs hover:bg-navy-600">Log out</button>
                                 </div>
 
                                 {/* Dark/Light Toggle */}

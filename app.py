@@ -1,14 +1,24 @@
 from __future__ import annotations
 import json, os, sqlite3, re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from functools import wraps
 from pathlib import Path
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, jsonify, request, send_file, session, g
+from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get('BUILDCONNECT_DB', BASE_DIR / 'instance' / 'buildconnect.sqlite3'))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
+# Set SECRET_KEY in the hosting environment. The random fallback is for local development only.
+app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
+app.config.update(
+    MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'true' if os.environ.get('RENDER') else 'false').lower() == 'true',
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+)
 
 
 def connect_db():
@@ -19,6 +29,13 @@ def connect_db():
 
 def init_db():
     with connect_db() as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL,
+            created_at TEXT NOT NULL)''')
         db.execute('''CREATE TABLE IF NOT EXISTS app_state (
             id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
             updated_at TEXT NOT NULL)''')
@@ -39,6 +56,91 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+
+def safe_user(row):
+    return {'id': row['id'], 'name': row['name'], 'email': row['email'], 'role': row['role']}
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user_id = session.get('user_id')
+        if not user_id:
+            return jsonify(error='Authentication required. Please log in.'), 401
+        with connect_db() as db:
+            user = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+        if not user:
+            session.clear()
+            return jsonify(error='Session expired. Please log in again.'), 401
+        g.current_user = safe_user(user)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.post('/api/auth/register')
+def register():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name', '')).strip()[:100]
+    email = str(data.get('email', '')).strip().lower()[:254]
+    password = data.get('password', '')
+    role = str(data.get('role', 'Homeowner')).strip().title()
+    allowed_roles = {'Homeowner', 'Engineer', 'Contractor', 'Worker', 'Supplier'}
+    if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        return jsonify(error='Enter your name and a valid email address.'), 400
+    if not isinstance(password, str) or len(password) < 10:
+        return jsonify(error='Password must be at least 10 characters long.'), 400
+    if role not in allowed_roles:
+        return jsonify(error='Choose a valid account role.'), 400
+    try:
+        with connect_db() as db:
+            cur = db.execute(
+                'INSERT INTO users(name,email,password_hash,role,created_at) VALUES(?,?,?,?,?)',
+                (name, email, generate_password_hash(password), role, now())
+            )
+            user_id = cur.lastrowid
+            row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+    except sqlite3.IntegrityError:
+        return jsonify(error='An account with this email already exists. Please log in.'), 409
+    session.clear()
+    session['user_id'] = row['id']
+    session.permanent = True
+    return jsonify(user=safe_user(row)), 201
+
+
+@app.post('/api/auth/login')
+def login():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()[:254]
+    password = data.get('password', '')
+    with connect_db() as db:
+        row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
+    if not row or not isinstance(password, str) or not check_password_hash(row['password_hash'], password):
+        return jsonify(error='Invalid email or password.'), 401
+    session.clear()
+    session['user_id'] = row['id']
+    session.permanent = True
+    return jsonify(user=safe_user(row))
+
+
+@app.get('/api/me')
+def who_am_i():
+    user_id = session.get('user_id')
+    if not user_id:
+        return jsonify(user=None), 200
+    with connect_db() as db:
+        row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+    if not row:
+        session.clear()
+        return jsonify(user=None), 200
+    return jsonify(user=safe_user(row))
+
+
+@app.post('/api/auth/logout')
+def logout():
+    session.clear()
+    return jsonify(ok=True)
+
+
 @app.get('/')
 def index():
     # Serve the React/JSX HTML directly; Jinja would parse JavaScript curly braces.
@@ -50,6 +152,7 @@ def health():
     return jsonify(status='ok', service='BUILDConnect API', database='sqlite', timestamp=now())
 
 
+@login_required
 @app.get('/api/state')
 def get_state():
     with connect_db() as db:
@@ -61,6 +164,7 @@ def get_state():
     return jsonify(data)
 
 
+@login_required
 @app.put('/api/state')
 def put_state():
     data = request.get_json(silent=True)
@@ -83,6 +187,7 @@ def put_state():
     return jsonify(ok=True, updated_at=stamp, counts={k: len(v) for k,v in payload.items()})
 
 
+@login_required
 @app.post('/api/requests')
 def create_request():
     data = request.get_json(silent=True) or {}
@@ -101,6 +206,7 @@ def create_request():
     return jsonify(ok=True, id=request_id, message='Request saved. No SMS, phone call, or external message was sent.'), 201
 
 
+@login_required
 @app.get('/api/requests')
 def list_requests():
     with connect_db() as db:
@@ -108,6 +214,7 @@ def list_requests():
     return jsonify(items=[{**dict(r), 'details': json.loads(r['details'])} for r in rows])
 
 
+@login_required
 @app.get('/api/events')
 def list_events():
     with connect_db() as db:
@@ -152,8 +259,11 @@ def send_work_notification(phone, channel, body, template_vars=None):
     return client.messages.create(from_=sender, to=phone, body=body)
 
 
+@login_required
 @app.post('/api/work-offers')
 def create_work_offer():
+    if g.current_user['role'] not in {'Homeowner', 'Engineer', 'Contractor'}:
+        return jsonify(error='Only homeowners, engineers, or contractors can send work offers.'), 403
     data = request.get_json(silent=True) or {}
     worker_id = str(data.get('workerId', '')).strip()
     offer = data.get('offer') or {}
@@ -204,6 +314,7 @@ def create_work_offer():
                    message='Notification submitted to Twilio. This does not guarantee delivery; check provider status.'), 201
 
 
+@login_required
 @app.get('/api/work-offers')
 def list_work_offers():
     with connect_db() as db:
