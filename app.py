@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json, os, sqlite3, re, sys, getpass
 from datetime import datetime, timezone, timedelta
+import hashlib, time
 from functools import wraps
 from pathlib import Path
 from flask import Flask, jsonify, request, send_file, session, g
@@ -12,6 +13,9 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 app = Flask(__name__)
 # Set SECRET_KEY in the hosting environment. The random fallback is for local development only.
 app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
+if os.environ.get('RENDER') and not os.environ.get('SECRET_KEY'):
+    raise RuntimeError('SECRET_KEY must be configured in the hosting environment.')
+
 app.config.update(
     MAX_CONTENT_LENGTH=8 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
@@ -19,6 +23,30 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'true' if os.environ.get('RENDER') else 'false').lower() == 'true',
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
 )
+
+
+@app.before_request
+def reject_cross_origin_writes():
+    # Browser writes must originate from this site. Requests without Origin remain
+    # available for trusted non-browser clients; authentication is still required.
+    if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'} and request.path.startswith('/api/'):
+        origin = request.headers.get('Origin')
+        if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
+            return jsonify(error='Cross-origin request blocked.'), 403
+    return None
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    if request.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store'
+    if os.environ.get('RENDER'):
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    return response
 
 
 def connect_db():
@@ -29,6 +57,10 @@ def connect_db():
 
 def init_db():
     with connect_db() as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS auth_attempts (
+            email_key TEXT PRIMARY KEY,
+            window_started REAL NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0)''')
         db.execute('''CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -117,10 +149,29 @@ def login():
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()[:254]
     password = data.get('password', '')
+    # Rate-limit failed attempts by a one-way hash of the normalized email.
+    # This avoids storing raw email addresses in the throttle table.
+    email_key = hashlib.sha256(email.encode('utf-8')).hexdigest()
+    current_time = time.time()
+    window_seconds = 15 * 60
+    max_attempts = 8
     with connect_db() as db:
+        attempt = db.execute('SELECT window_started, attempts FROM auth_attempts WHERE email_key=?', (email_key,)).fetchone()
+        if attempt and current_time - attempt['window_started'] < window_seconds and attempt['attempts'] >= max_attempts:
+            return jsonify(error='Too many failed login attempts. Please wait 15 minutes before trying again.'), 429
+        if attempt and current_time - attempt['window_started'] >= window_seconds:
+            db.execute('DELETE FROM auth_attempts WHERE email_key=?', (email_key,))
         row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
     if not row or not isinstance(password, str) or not check_password_hash(row['password_hash'], password):
+        with connect_db() as db:
+            db.execute('''INSERT INTO auth_attempts(email_key, window_started, attempts) VALUES(?,?,1)
+                          ON CONFLICT(email_key) DO UPDATE SET
+                          window_started=CASE WHEN ? - auth_attempts.window_started >= ? THEN ? ELSE auth_attempts.window_started END,
+                          attempts=CASE WHEN ? - auth_attempts.window_started >= ? THEN 1 ELSE auth_attempts.attempts + 1 END''',
+                       (email_key, current_time, current_time, window_seconds, current_time, current_time, window_seconds))
         return jsonify(error='Invalid email or password.'), 401
+    with connect_db() as db:
+        db.execute('DELETE FROM auth_attempts WHERE email_key=?', (email_key,))
     if row['status'] != 'approved':
         return jsonify(error='Your account is awaiting Admin approval. Please try again after it is approved.'), 403
     session.clear()
@@ -199,6 +250,8 @@ def get_state():
 @app.put('/api/state')
 @login_required
 def put_state():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Only Admins can modify shared application data.'), 403
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Expected a JSON object.'), 400
@@ -241,6 +294,8 @@ def create_request():
 @app.get('/api/requests')
 @login_required
 def list_requests():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
     with connect_db() as db:
         rows = db.execute('SELECT id,kind,target,details,created_at FROM requests ORDER BY id DESC LIMIT 100').fetchall()
     return jsonify(items=[{**dict(r), 'details': json.loads(r['details'])} for r in rows])
@@ -249,6 +304,8 @@ def list_requests():
 @app.get('/api/events')
 @login_required
 def list_events():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
     with connect_db() as db:
         rows = db.execute('SELECT id,event,payload,created_at FROM api_events ORDER BY id DESC LIMIT 50').fetchall()
     return jsonify(items=[{**dict(r), 'payload': json.loads(r['payload'])} for r in rows])
@@ -349,6 +406,8 @@ def create_work_offer():
 @app.get('/api/work-offers')
 @login_required
 def list_work_offers():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
     with connect_db() as db:
         rows = db.execute('''SELECT id,worker_name,channel,job_title,city,wage,status,provider_sid,error,created_at
                              FROM work_offers ORDER BY id DESC LIMIT 100''').fetchall()
