@@ -306,6 +306,29 @@ def index():
     return send_file(BASE_DIR / 'templates' / 'index.html')
 
 
+@app.get('/sitemap.xml')
+def sitemap():
+    # Only list public, indexable pages. Private API endpoints are intentionally excluded.
+    base_url = 'https://buildconnect-4pi1.onrender.com'
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f'<url><loc>{base_url}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>'
+        '</urlset>'
+    )
+    from flask import Response
+    return Response(xml, mimetype='application/xml')
+
+
+@app.get('/robots.txt')
+def robots_txt():
+    from flask import Response
+    return Response(
+        'User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\\n',
+        mimetype='text/plain'
+    )
+
+
 @app.get('/api/health')
 def health():
     try:
