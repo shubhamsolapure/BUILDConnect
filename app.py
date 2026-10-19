@@ -324,7 +324,7 @@ def sitemap():
 def robots_txt():
     from flask import Response
     return Response(
-        'User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\\n',
+        'User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n',
         mimetype='text/plain'
     )
 
