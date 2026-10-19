@@ -252,7 +252,16 @@ def index():
 
 @app.get('/api/health')
 def health():
-    return jsonify(status='ok', service='BUILDConnect API', database=('postgresql' if USE_POSTGRES else 'sqlite'), timestamp=now())
+    try:
+        with connect_db() as db:
+            db.execute('SELECT 1').fetchone()
+        return jsonify(status='ok', service='BUILDConnect API',
+                       database=('postgresql' if USE_POSTGRES else 'sqlite'), timestamp=now())
+    except Exception:
+        app.logger.exception("Database health check failed")
+        return jsonify(status='error', service='BUILDConnect API',
+                       database=('postgresql' if USE_POSTGRES else 'sqlite'),
+                       error='Database connection failed.'), 503
 
 
 @app.get('/api/state')
