@@ -7,8 +7,14 @@ from flask import Flask, jsonify, request, send_file, session, g
 from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
+DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('RENDER_DATABASE_URL')
+if DATABASE_URL and DATABASE_URL.startswith('postgres://'):
+    DATABASE_URL = 'postgresql://' + DATABASE_URL[len('postgres://'):]
+USE_POSTGRES = bool(DATABASE_URL)
 DB_PATH = Path(os.environ.get('BUILDCONNECT_DB', BASE_DIR / 'instance' / 'buildconnect.sqlite3'))
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+if not USE_POSTGRES:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
 app = Flask(__name__)
 # Set SECRET_KEY in the hosting environment. The random fallback is for local development only.
 app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
@@ -20,42 +26,107 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
 )
 
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:
+    psycopg = None
+    dict_row = None
+
+DB_INTEGRITY_ERRORS = (sqlite3.IntegrityError,) + ((psycopg.IntegrityError,) if psycopg else ())
+
+
+class DatabaseConnection:
+    """Small adapter so existing parameterized queries work with SQLite and PostgreSQL."""
+    def __init__(self, connection, postgres=False):
+        self.connection = connection
+        self.postgres = postgres
+
+    def execute(self, sql, params=()):
+        if self.postgres:
+            sql = sql.replace('?', '%s')
+        return self.connection.execute(sql, params)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.connection.commit()
+            else:
+                self.connection.rollback()
+        finally:
+            self.connection.close()
+        return False
+
 
 def connect_db():
+    if USE_POSTGRES:
+        if psycopg is None:
+            raise RuntimeError("PostgreSQL is configured but psycopg is not installed. Install requirements.txt.")
+        return DatabaseConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row), postgres=True)
+    if os.environ.get('RENDER'):
+        raise RuntimeError("DATABASE_URL is required on Render; refusing to use temporary SQLite storage.")
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    return conn
+    return DatabaseConnection(conn)
 
 
 def init_db():
+    if USE_POSTGRES:
+        table_sql = [
+            """CREATE TABLE IF NOT EXISTS users (
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL, role TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS app_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS requests (
+                id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL, target TEXT NOT NULL,
+                details TEXT NOT NULL, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS api_events (
+                id BIGSERIAL PRIMARY KEY, event TEXT NOT NULL, payload TEXT NOT NULL,
+                created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS work_offers (
+                id BIGSERIAL PRIMARY KEY, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
+                channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL,
+                wage TEXT NOT NULL, status TEXT NOT NULL, provider_sid TEXT, error TEXT,
+                created_at TEXT NOT NULL)"""
+        ]
+    else:
+        table_sql = [
+            """CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
+                role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS app_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL,
+                details TEXT NOT NULL, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS api_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, payload TEXT NOT NULL,
+                created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS work_offers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
+                channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
+                status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)"""
+        ]
     with connect_db() as db:
-        db.execute('''CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending',
-            created_at TEXT NOT NULL)''')
-        columns = {row['name'] for row in db.execute('PRAGMA table_info(users)').fetchall()}
+        for statement in table_sql:
+            db.execute(statement)
+        if USE_POSTGRES:
+            columns = {row['column_name'] for row in db.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='users'"
+            ).fetchall()}
+        else:
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(users)').fetchall()}
         if 'status' not in columns:
             db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
         db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
-        db.execute('''CREATE TABLE IF NOT EXISTS app_state (
-            id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL,
-            updated_at TEXT NOT NULL)''')
-        db.execute('''CREATE TABLE IF NOT EXISTS requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
-            target TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)''')
-        db.execute('''CREATE TABLE IF NOT EXISTS api_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL,
-            payload TEXT NOT NULL, created_at TEXT NOT NULL)''')
-        db.execute('''CREATE TABLE IF NOT EXISTS work_offers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, worker_name TEXT NOT NULL,
-            phone TEXT NOT NULL, channel TEXT NOT NULL, job_title TEXT NOT NULL,
-            city TEXT NOT NULL, wage TEXT NOT NULL, status TEXT NOT NULL,
-            provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)''')
-
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -102,12 +173,12 @@ def register():
     try:
         with connect_db() as db:
             cur = db.execute(
-                'INSERT INTO users(name,email,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?)',
+                'INSERT INTO users(name,email,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?) RETURNING id',
                 (name, email, generate_password_hash(password), role, 'pending', now())
             )
-            user_id = cur.lastrowid
+            user_id = cur.fetchone()['id']
             row = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return jsonify(error='An account with this email already exists. Please log in.'), 409
     return jsonify(message='Registration received. An Admin must approve your account before you can log in.'), 202
 
@@ -135,7 +206,7 @@ def who_am_i():
     if not user_id:
         return jsonify(user=None), 200
     with connect_db() as db:
-        row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+        row = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
     if not row:
         session.clear()
         return jsonify(user=None), 200
@@ -181,7 +252,16 @@ def index():
 
 @app.get('/api/health')
 def health():
-    return jsonify(status='ok', service='BUILDConnect API', database='sqlite', timestamp=now())
+    try:
+        with connect_db() as db:
+            db.execute('SELECT 1').fetchone()
+        return jsonify(status='ok', service='BUILDConnect API',
+                       database=('postgresql' if USE_POSTGRES else 'sqlite'), timestamp=now())
+    except Exception:
+        app.logger.exception("Database health check failed")
+        return jsonify(status='error', service='BUILDConnect API',
+                       database=('postgresql' if USE_POSTGRES else 'sqlite'),
+                       error='Database connection failed.'), 503
 
 
 @app.get('/api/state')
@@ -232,9 +312,9 @@ def create_request():
         return jsonify(error='details must be an object.'), 400
     stamp = now()
     with connect_db() as db:
-        cur = db.execute('INSERT INTO requests(kind,target,details,created_at) VALUES(?,?,?,?)',
+        cur = db.execute('INSERT INTO requests(kind,target,details,created_at) VALUES(?,?,?,?) RETURNING id',
                          (kind, target, json.dumps(details, ensure_ascii=False), stamp))
-        request_id = cur.lastrowid
+        request_id = cur.fetchone()['id']
     return jsonify(ok=True, id=request_id, message='Request saved. No SMS, phone call, or external message was sent.'), 201
 
 
@@ -335,9 +415,9 @@ def create_work_offer():
         error = str(exc)[:500]
     with connect_db() as db:
         cur = db.execute('''INSERT INTO work_offers(worker_name,phone,channel,job_title,city,wage,status,provider_sid,error,created_at)
-                            VALUES(?,?,?,?,?,?,?,?,?,?)''',
+                            VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id''',
                          (name, phone, channel, job_title, city, wage, status, provider_sid, error, stamp))
-        offer_id = cur.lastrowid
+        offer_id = cur.fetchone()['id']
         db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
                    ('work_offer_' + status, json.dumps({'offer_id': offer_id, 'channel': channel, 'worker': name}), stamp))
     if status == 'failed':
