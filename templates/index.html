@@ -222,6 +222,123 @@
             // Search & Filter State
             const [globalSearch, setGlobalSearch] = useState('');
             const [toastMessage, setToastMessage] = useState(null);
+            // Organization-scoped workspace data. These records use the membership-protected API,
+            // separately from the legacy Admin-only shared demo state below.
+            const [organizations, setOrganizations] = useState([]);
+            const [selectedOrganizationId, setSelectedOrganizationId] = useState('');
+            const [workspaceRecords, setWorkspaceRecords] = useState([]);
+            const [workspaceLoading, setWorkspaceLoading] = useState(false);
+            const [workspaceError, setWorkspaceError] = useState('');
+            const [workspaceNotice, setWorkspaceNotice] = useState('');
+            const [newOrganizationName, setNewOrganizationName] = useState('');
+            const [newProjectTitle, setNewProjectTitle] = useState('');
+            const [newProjectLocation, setNewProjectLocation] = useState('');
+            const [newProjectStatus, setNewProjectStatus] = useState('Planning');
+
+            const loadOrganizations = async () => {
+                setWorkspaceError('');
+                try {
+                    const response = await fetch('/api/organizations');
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not load workspaces.');
+                    const items = Array.isArray(data.items) ? data.items : [];
+                    setOrganizations(items);
+                    setSelectedOrganizationId(current =>
+                        items.some(item => String(item.id) === String(current))
+                            ? String(current) : (items.length ? String(items[0].id) : '')
+                    );
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not load workspaces.');
+                }
+            };
+
+            const loadWorkspaceRecords = async (organizationId) => {
+                if (!organizationId) { setWorkspaceRecords([]); return; }
+                setWorkspaceLoading(true);
+                setWorkspaceError('');
+                try {
+                    const response = await fetch(`/api/organizations/${organizationId}/records`);
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not load workspace records.');
+                    setWorkspaceRecords(Array.isArray(data.items) ? data.items : []);
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not load workspace records.');
+                    setWorkspaceRecords([]);
+                } finally {
+                    setWorkspaceLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                if (!authUser) {
+                    setOrganizations([]);
+                    setSelectedOrganizationId('');
+                    setWorkspaceRecords([]);
+                    return;
+                }
+                loadOrganizations();
+            }, [authUser]);
+
+            useEffect(() => {
+                if (authUser && selectedOrganizationId) loadWorkspaceRecords(selectedOrganizationId);
+                else setWorkspaceRecords([]);
+            }, [authUser, selectedOrganizationId]);
+
+            const createOrganization = async (event) => {
+                event.preventDefault();
+                setWorkspaceError('');
+                setWorkspaceNotice('');
+                try {
+                    const response = await fetch('/api/organizations', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({name: newOrganizationName})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not create workspace.');
+                    const organization = {
+                        ...data.organization,
+                        membership_role: data.organization.role || 'org_owner'
+                    };
+                    setOrganizations(items => [...items, organization]);
+                    setSelectedOrganizationId(String(organization.id));
+                    setNewOrganizationName('');
+                    setWorkspaceNotice('Workspace created.');
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not create workspace.');
+                }
+            };
+
+            const createWorkspaceProject = async (event) => {
+                event.preventDefault();
+                if (!selectedOrganizationId) {
+                    setWorkspaceError('Create or select a workspace first.');
+                    return;
+                }
+                setWorkspaceError('');
+                setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/records`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            record_type: 'project',
+                            title: newProjectTitle,
+                            payload: {location: newProjectLocation, status: newProjectStatus}
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save project.');
+                    setNewProjectTitle('');
+                    setNewProjectLocation('');
+                    setNewProjectStatus('Planning');
+                    setWorkspaceNotice('Project saved to the selected organization.');
+                    await loadWorkspaceRecords(selectedOrganizationId);
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not save project.');
+                }
+            };
+
 
             // Load and persist application data through the Flask backend (SQLite).
             const [serverReady, setServerReady] = useState(false);
@@ -391,6 +508,75 @@
                             </div>
                         </div>
                     </header>
+
+
+                    {/* Organization-scoped workspace. Kept separate from legacy shared demo state. */}
+                    <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+                        <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <h2 className="text-lg font-bold">Organization workspace</h2>
+                                    <p className="mt-1 text-sm text-slate-500">Projects saved here are scoped to the selected organization and its active members.</p>
+                                </div>
+                                <button type="button" onClick={() => { loadOrganizations(); if (selectedOrganizationId) loadWorkspaceRecords(selectedOrganizationId); }} className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800">Refresh</button>
+                            </div>
+                            {workspaceError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workspaceError}</p>}
+                            {workspaceNotice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{workspaceNotice}</p>}
+                            <div className="mt-4 grid gap-5 lg:grid-cols-2">
+                                <div className="space-y-3">
+                                    <label className="block text-sm font-semibold">Select workspace
+                                        <select value={selectedOrganizationId} onChange={e => setSelectedOrganizationId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" disabled={!organizations.length}>
+                                            {!organizations.length && <option value="">No workspaces yet</option>}
+                                            {organizations.map(org => <option key={org.id} value={String(org.id)}>{org.name} · {org.membership_role || org.role || 'member'}</option>)}
+                                        </select>
+                                    </label>
+                                    <form onSubmit={createOrganization} className="flex flex-col gap-2 sm:flex-row">
+                                        <input required maxLength="120" value={newOrganizationName} onChange={e => setNewOrganizationName(e.target.value)} placeholder="New organization name" className="min-w-0 flex-1 rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                        <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700">Create workspace</button>
+                                    </form>
+                                    <p className="text-xs text-slate-500">You become the owner of a workspace you create. Add approved users through workspace member management.</p>
+                                </div>
+                                <div>
+                                    <form onSubmit={createWorkspaceProject} className="space-y-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/70">
+                                        <h3 className="font-semibold">Add project to workspace</h3>
+                                        <label className="block text-sm">Project name
+                                            <input required maxLength="200" value={newProjectTitle} onChange={e => setNewProjectTitle(e.target.value)} placeholder="e.g. Residential site phase 1" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                        </label>
+                                        <label className="block text-sm">Location (optional)
+                                            <input maxLength="200" value={newProjectLocation} onChange={e => setNewProjectLocation(e.target.value)} placeholder="City or site area" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                        </label>
+                                        <label className="block text-sm">Status
+                                            <select value={newProjectStatus} onChange={e => setNewProjectStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950">
+                                                <option>Planning</option><option>In Progress</option><option>On Hold</option><option>Completed</option>
+                                            </select>
+                                        </label>
+                                        <button type="submit" disabled={!selectedOrganizationId} className="w-full rounded-lg bg-navy-900 px-4 py-3 text-sm font-semibold text-white hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50">Save organization project</button>
+                                    </form>
+                                </div>
+                            </div>
+                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+                                <div className="mb-3 flex items-center justify-between gap-3">
+                                    <h3 className="font-semibold">Workspace records</h3>
+                                    <span className="text-xs text-slate-500">{workspaceRecords.length} record(s)</span>
+                                </div>
+                                {workspaceLoading ? <p className="text-sm text-slate-500">Loading records…</p> :
+                                    !selectedOrganizationId ? <p className="text-sm text-slate-500">Create a workspace to begin.</p> :
+                                    workspaceRecords.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-5 text-sm text-slate-500 dark:border-slate-700">No organization records yet. Add a project above to test workspace persistence.</p> :
+                                    <div className="grid gap-3 md:grid-cols-2">
+                                        {workspaceRecords.map(record => <article key={record.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <h4 className="font-semibold">{record.title}</h4>
+                                                <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">{record.record_type}</span>
+                                            </div>
+                                            {record.payload?.location && <p className="mt-2 text-sm text-slate-500">Location: {record.payload.location}</p>}
+                                            {record.payload?.status && <p className="mt-1 text-sm text-slate-500">Status: {record.payload.status}</p>}
+                                            <p className="mt-2 text-xs text-slate-400">Saved {record.created_at ? new Date(record.created_at).toLocaleString() : ''}</p>
+                                        </article>)}
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </section>
 
                     {/* MAIN SUB-NAVIGATION BAR */}
                     <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none sticky top-16 z-30 shadow-sm">
