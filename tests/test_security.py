@@ -220,6 +220,19 @@ class SecurityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+
+    def test_owner_cannot_be_demoted_by_member_upsert(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "user@example.test", "role": "viewer"},
+        )
+        self.assertEqual(response.status_code, 400)
+        members = self.client.get(f"/api/organizations/{organization_id}/members").get_json()["items"]
+        owner = next(item for item in members if item["email"] == "user@example.test")
+        self.assertEqual(owner["role"], "org_owner")
+
     def test_organization_names_are_validated(self):
         self.assertEqual(self.login().status_code, 200)
         response = self.client.post("/api/organizations", json={"name": " "})
