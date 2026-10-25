@@ -153,5 +153,14 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+    def test_admin_cannot_create_records_for_nonexistent_organization(self):
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        response = self.client.post(
+            "/api/organizations/999999/records",
+            json={"record_type": "project", "title": "Orphan record", "payload": {}},
+        )
+        self.assertEqual(response.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()
