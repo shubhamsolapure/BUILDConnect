@@ -140,7 +140,9 @@ def init_db():
             """CREATE TABLE IF NOT EXISTS workspace_records (
                 id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL,
                 record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
-                created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+                created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)"
         ]
         with connect_db() as db:
             for statement in table_sql:
@@ -185,6 +187,8 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL,
             record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
             created_by INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)')
 
 
 def now():
@@ -441,8 +445,11 @@ def create_workspace_record(organization_id):
     payload = data.get('payload', {})
     if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer'}:
         return jsonify(error='Unsupported record_type.'), 400
+    title = title.strip()
     if not title or len(title) > 200 or not isinstance(payload, dict):
         return jsonify(error='A title of 1 to 200 characters and a JSON object payload are required.'), 400
+    if len(json.dumps(payload, ensure_ascii=False)) > 100_000:
+        return jsonify(error='Payload must be no larger than 100 KB.'), 400
     stamp = now()
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
