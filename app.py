@@ -334,13 +334,10 @@ def index():
 
 
 def organization_membership(db, organization_id, user_id):
-    """Return an active membership, or None. Global Admins retain support access."""
+    """Return an active, explicitly granted organization membership, or None."""
     organization = db.execute('SELECT id FROM organizations WHERE id=?', (organization_id,)).fetchone()
     if not organization:
         return None
-    user = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
-    if user and user['role'] == 'Admin':
-        return {'role': 'org_owner', 'status': 'active'}
     return db.execute(
         "SELECT role, status FROM organization_members WHERE organization_id=? AND user_id=? AND status='active'",
         (organization_id, user_id)
@@ -359,9 +356,6 @@ def list_organizations():
                              FROM organizations o JOIN organization_members m ON m.organization_id=o.id
                              WHERE m.user_id=? AND m.status='active' ORDER BY o.id''',
                           (g.current_user['id'],)).fetchall()
-        if g.current_user['role'] == 'Admin':
-            rows = db.execute('''SELECT o.id, o.name, o.created_at, 'org_owner' AS membership_role
-                                 FROM organizations o ORDER BY o.id''').fetchall()
     return jsonify(items=[dict(row) for row in rows])
 
 
@@ -540,6 +534,8 @@ def remove_organization_member(organization_id, user_id):
             return jsonify(error='Active member not found.'), 404
         if target['role'] == 'org_owner':
             return jsonify(error='The workspace owner cannot be removed. Transfer ownership first.'), 400
+        if target['role'] == 'org_admin' and membership['role'] != 'org_owner':
+            return jsonify(error='Only the workspace owner can remove a workspace admin.'), 403
         if user_id == g.current_user['id']:
             return jsonify(error='You cannot remove yourself from this workspace here.'), 400
         db.execute('UPDATE organization_members SET status=\'removed\' WHERE organization_id=? AND user_id=?',
