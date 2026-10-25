@@ -467,6 +467,31 @@
                 }
             };
 
+            const normalizedSearch = globalSearch.trim().toLocaleLowerCase();
+            const globalSearchResults = normalizedSearch ? [
+                ...projects.filter(item => [item.name, item.location, item.stage].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'project-' + item.id, title: item.name, subtitle: 'Project · ' + item.location, tab: 'home', action: () => setSelectedProjId(item.id)})),
+                ...workers.filter(item => [item.name, item.trade, item.city, ...(item.skills || [])].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'worker-' + item.id, title: item.name, subtitle: 'Worker · ' + item.trade + ' · ' + item.city, tab: 'workforce'})),
+                ...INITIAL_PROFS.filter(item => [item.name, item.category, item.city, item.bio].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'pro-' + item.id, title: item.name, subtitle: 'Professional · ' + item.category + ' · ' + item.city, tab: 'profs'})),
+                ...INITIAL_MATERIALS.filter(item => [item.name, item.category, item.supplier, item.city].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'material-' + item.id, title: item.name, subtitle: 'Material · ' + item.category + ' · ' + item.city, tab: 'materials'})),
+                ...surplus.filter(item => [item.title, item.category, item.location, item.seller].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'surplus-' + item.id, title: item.title, subtitle: 'MaterialLoop · ' + item.location, tab: 'surplus'})),
+                ...issues.filter(item => [item.title, item.category, item.priority, item.status, item.assignedTo].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'issue-' + item.id, title: item.title, subtitle: 'Site issue · ' + item.priority + ' priority', tab: 'sentinel'})),
+                ...organizations.filter(item => [item.name, item.membership_role].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'workspace-' + item.id, title: item.name, subtitle: 'Workspace · ' + item.membership_role, tab: 'home', action: () => setSelectedOrganizationId(String(item.id))})),
+                ...workspaceRecords.filter(item => [item.title, item.record_type, item.payload?.location, item.payload?.status].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
+                    .map(item => ({key: 'record-' + item.id, title: item.title, subtitle: 'Workspace record · ' + (item.payload?.location || item.record_type), tab: 'home'}))
+            ].slice(0, 8) : [];
+            const chooseSearchResult = (result) => {
+                if (result.action) result.action();
+                setActiveTab(result.tab);
+                setGlobalSearch('');
+            };
+
             const currentProject = projects.find(p => p.id === selectedProjId) || projects[0];
             if (authLoading) {
                 return <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-700">Loading BUILDConnect…</div>;
@@ -542,15 +567,25 @@
                             </div>
 
                             {/* Global Search Bar */}
-                            <div className="hidden md:flex flex-1 max-w-md relative">
+                            <div className="flex flex-1 min-w-0 max-w-md relative">
                                 <input 
                                     type="text" 
                                     placeholder="Search workers, engineers, materials, listings..."
                                     value={globalSearch}
                                     onChange={(e) => setGlobalSearch(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === 'Escape') setGlobalSearch(''); }}
+                                    aria-label="Search BUILDConnect"
+                                    aria-expanded={Boolean(normalizedSearch)}
+                                    autoComplete="off"
                                     className="w-full bg-navy-800/80 text-white placeholder-slate-400 text-sm rounded-lg pl-9 pr-4 py-2 border border-navy-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                 />
-                                <i data-lucide="search" className="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+                                <i data-lucide="search" className="w-4 h-4 absolute left-3 top-2.5 text-slate-400 pointer-events-none"></i>
+                                {normalizedSearch && <div role="listbox" aria-label="Search results" className="absolute left-0 right-0 top-full mt-2 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white py-2 text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white z-[100]">
+                                    {globalSearchResults.length ? globalSearchResults.map(result => <button type="button" role="option" key={result.key} onClick={() => chooseSearchResult(result)} className="block w-full px-4 py-3 text-left hover:bg-slate-100 focus:bg-slate-100 focus:outline-none dark:hover:bg-slate-800 dark:focus:bg-slate-800">
+                                        <span className="block truncate text-sm font-semibold">{result.title}</span>
+                                        <span className="mt-1 block truncate text-xs text-slate-500 dark:text-slate-400">{result.subtitle}</span>
+                                    </button>) : <p className="px-4 py-3 text-sm text-slate-500">No matching results found.</p>}
+                                </div>}
                             </div>
 
                             {/* Controls: Role Switcher, Project Switcher, Theme & Tools */}
