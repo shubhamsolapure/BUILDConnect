@@ -331,6 +331,9 @@ def index():
 
 def organization_membership(db, organization_id, user_id):
     """Return an active membership, or None. Global Admins retain support access."""
+    organization = db.execute('SELECT id FROM organizations WHERE id=?', (organization_id,)).fetchone()
+    if not organization:
+        return None
     user = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
     if user and user['role'] == 'Admin':
         return {'role': 'org_owner', 'status': 'active'}
