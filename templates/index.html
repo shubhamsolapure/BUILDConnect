@@ -237,6 +237,16 @@
             const [workspaceMembers, setWorkspaceMembers] = useState([]);
             const [memberEmail, setMemberEmail] = useState('');
             const [memberRole, setMemberRole] = useState('member');
+            const [newProjectOpenForWorkers, setNewProjectOpenForWorkers] = useState(false);
+            const [newProjectTrade, setNewProjectTrade] = useState('Any trade');
+            const [newProjectDescription, setNewProjectDescription] = useState('');
+            const [newProjectPay, setNewProjectPay] = useState('');
+            const [workerProjects, setWorkerProjects] = useState([]);
+            const [workerApplications, setWorkerApplications] = useState([]);
+            const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
+            const [workerProjectsError, setWorkerProjectsError] = useState('');
+            const [workerProjectsNotice, setWorkerProjectsNotice] = useState('');
+            const [workspaceApplications, setWorkspaceApplications] = useState([]);
 
             const loadOrganizations = async () => {
                 setWorkspaceError('');
@@ -254,6 +264,45 @@
                     setWorkspaceError(error.message || 'Could not load workspaces.');
                 }
             };
+
+            const loadWorkerProjects = async () => {
+                setWorkerProjectsLoading(true); setWorkerProjectsError('');
+                try {
+                    const [pr, ar] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications')]);
+                    const pd = await pr.json(), ad = await ar.json();
+                    if (!pr.ok) throw new Error(pd.error || 'Could not load available projects.');
+                    if (!ar.ok) throw new Error(ad.error || 'Could not load your applications.');
+                    setWorkerProjects(Array.isArray(pd.items) ? pd.items : []);
+                    setWorkerApplications(Array.isArray(ad.items) ? ad.items : []);
+                } catch (e) { setWorkerProjectsError(e.message || 'Could not load available projects.'); }
+                finally { setWorkerProjectsLoading(false); }
+            };
+            const applyToWorkerProject = async (project) => {
+                const message = window.prompt('Optional message to the project owner:', '');
+                if (message === null) return;
+                setWorkerProjectsError(''); setWorkerProjectsNotice('');
+                try {
+                    const response = await fetch(`/api/worker/projects/${project.id}/apply`, {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not submit application.');
+                    setWorkerProjectsNotice('Application submitted successfully.');
+                    await loadWorkerProjects();
+                } catch (e) { setWorkerProjectsError(e.message || 'Could not submit application.'); }
+            };
+            const loadWorkspaceApplications = async (organizationId) => {
+                if (!organizationId) { setWorkspaceApplications([]); return; }
+                try {
+                    const response = await fetch(`/api/organizations/${organizationId}/applications`);
+                    const data = await response.json();
+                    setWorkspaceApplications(response.ok && Array.isArray(data.items) ? data.items : []);
+                } catch (_) { setWorkspaceApplications([]); }
+            };
+            useEffect(() => {
+                if (authUser?.role === 'Worker') loadWorkerProjects();
+                else { setWorkerProjects([]); setWorkerApplications([]); }
+            }, [authUser]);
 
             const loadWorkspaceRecords = async (organizationId) => {
                 if (!organizationId) { setWorkspaceRecords([]); return; }
@@ -299,8 +348,13 @@
             };
 
             useEffect(() => {
-                if (authUser && selectedOrganizationId) loadWorkspaceMembers(selectedOrganizationId);
-                else setWorkspaceMembers([]);
+                if (authUser && selectedOrganizationId) {
+                    loadWorkspaceMembers(selectedOrganizationId);
+                    loadWorkspaceApplications(selectedOrganizationId);
+                } else {
+                    setWorkspaceMembers([]);
+                    setWorkspaceApplications([]);
+                }
             }, [authUser, selectedOrganizationId]);
 
             const addWorkspaceMember = async (event) => {
@@ -404,7 +458,9 @@
                         body: JSON.stringify({
                             record_type: 'project',
                             title: newProjectTitle,
-                            payload: {location: newProjectLocation, status: newProjectStatus}
+                            payload: {location: newProjectLocation, status: newProjectStatus,
+                                open_for_workers: newProjectOpenForWorkers, worker_trade: newProjectTrade,
+                                work_description: newProjectDescription, worker_pay: newProjectPay}
                         })
                     });
                     const data = await response.json();
@@ -412,7 +468,10 @@
                     setNewProjectTitle('');
                     setNewProjectLocation('');
                     setNewProjectStatus('Planning');
+                    setNewProjectOpenForWorkers(false); setNewProjectTrade('Any trade');
+                    setNewProjectDescription(''); setNewProjectPay('');
                     setWorkspaceNotice('Project saved to the selected organization.');
+                    await loadWorkspaceApplications(selectedOrganizationId);
                     await loadWorkspaceRecords(selectedOrganizationId);
                 } catch (error) {
                     setWorkspaceError(error.message || 'Could not save project.');
@@ -538,6 +597,31 @@
                 );
             }
 
+            if (authUser && authUser.role === 'Worker') {
+                return <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+                    <header className="sticky top-0 z-40 bg-navy-900 text-white shadow-md"><div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4">
+                        <div><h1 className="text-xl font-bold">BUILD<span className="text-emerald-400">Connect</span> · Worker Portal</h1><p className="mt-1 text-xs text-slate-300">Browse projects and apply for work</p></div>
+                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><button onClick={handleLogout} className="rounded-lg bg-navy-700 px-3 py-2 text-sm">Log out</button></div>
+                    </div></header>
+                    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+                        <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900">
+                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">Projects accepting workers</h2><p className="mt-1 text-sm text-slate-500">Only projects explicitly published for worker applications are shown.</p></div><button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Refresh</button></div>
+                            {workerProjectsError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workerProjectsError}</p>}
+                            {workerProjectsNotice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{workerProjectsNotice}</p>}
+                            {workerProjectsLoading ? <p className="py-8 text-center text-sm text-slate-500">Loading projects…</p> : workerProjects.length === 0 ? <div className="mt-5 rounded-xl border border-dashed p-8 text-center"><h3 className="font-semibold">No open projects right now</h3><p className="mt-1 text-sm text-slate-500">Project owners must enable worker applications before their projects appear here.</p></div> :
+                                <div className="mt-5 grid gap-4 md:grid-cols-2">{workerProjects.map(project => <article key={project.id} className="rounded-xl border p-5 dark:border-slate-700">
+                                    <div className="flex items-start justify-between gap-3"><h3 className="font-semibold">{project.title}</h3><span className="rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-800">{project.status}</span></div>
+                                    <p className="mt-2 text-sm text-slate-500">Location: {project.location || 'To be confirmed'}</p><p className="mt-2 text-sm"><strong>Trade:</strong> {project.trade}</p><p className="mt-2 text-sm"><strong>Pay:</strong> {project.pay}</p>
+                                    {project.description && <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{project.description}</p>}
+                                    {project.application_status ? <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm dark:bg-slate-800">Application: <strong>{project.application_status}</strong></p> : <button onClick={() => applyToWorkerProject(project)} className="mt-4 w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">Apply for this project</button>}
+                                </article>)}</div>}
+                        </section>
+                        <section className="rounded-2xl border bg-white p-5 shadow-sm dark:bg-slate-900 dark:border-slate-800"><h2 className="text-lg font-bold">My applications</h2>
+                            {workerApplications.length === 0 ? <p className="mt-3 text-sm text-slate-500">You have not applied to any projects yet.</p> : <div className="mt-3 divide-y dark:divide-slate-800">{workerApplications.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-medium">{item.title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Applied {new Date(item.created_at).toLocaleDateString()}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs dark:bg-slate-800">{item.status}</span></div>)}</div>}
+                        </section>
+                    </main>
+                </div>;
+            }
             return (
                 <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100">
                     
@@ -665,6 +749,16 @@
                                                 <option>Planning</option><option>In Progress</option><option>On Hold</option><option>Completed</option>
                                             </select>
                                         </label>
+                                        <label className="block text-sm">Worker trade needed
+                                            <select value={newProjectTrade} onChange={e => setNewProjectTrade(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950"><option>Any trade</option><option>Masonry</option><option>Carpentry</option><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Bar Bending</option><option>General labour</option></select>
+                                        </label>
+                                        <label className="block text-sm">Pay / wage (optional)
+                                            <input maxLength="100" value={newProjectPay} onChange={e => setNewProjectPay(e.target.value)} placeholder="e.g. ₹850 per day" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950" />
+                                        </label>
+                                        <label className="block text-sm">Work details (optional)
+                                            <textarea maxLength="1000" value={newProjectDescription} onChange={e => setNewProjectDescription(e.target.value)} placeholder="Describe the work" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950" />
+                                        </label>
+                                        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={newProjectOpenForWorkers} onChange={e => setNewProjectOpenForWorkers(e.target.checked)} className="mt-1" /><span><strong>Accept worker applications</strong><span className="block text-xs text-slate-500">Workers can see limited details and apply when enabled.</span></span></label>
                                         <button type="submit" disabled={!selectedOrganizationId || !['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role)} className="w-full rounded-lg bg-navy-900 px-4 py-3 text-sm font-semibold text-white hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50">Save organization project</button>
                                     </form>
                                 </div>
@@ -717,6 +811,8 @@
                             </div>
                         </div>
                     </section>
+
+                    {workspaceApplications.length > 0 && ['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border bg-white p-5 dark:bg-slate-900 dark:border-slate-800"><h2 className="mb-3 font-semibold">Worker applications ({workspaceApplications.length})</h2><div className="space-y-2">{workspaceApplications.map(application => <article key={application.id} className="rounded-lg border p-3 dark:border-slate-700"><p className="font-medium">{application.worker_name} · {application.project_title}</p><p className="text-xs text-slate-500">{application.worker_email}</p>{application.message && <p className="mt-2 text-sm">{application.message}</p>}</article>)}</div></div></section>}
 
                     {/* MAIN SUB-NAVIGATION BAR */}
                     <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none sticky top-16 z-30 shadow-sm">
