@@ -402,8 +402,8 @@ def add_organization_member(organization_id):
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()[:254]
     role = str(data.get('role', 'member')).strip().lower()
-    if role not in {'org_admin', 'member', 'viewer'}:
-        return jsonify(error='Role must be org_admin, member, or viewer; ownership cannot be assigned.'), 400
+    if role not in {'org_admin', 'editor', 'member', 'viewer'}:
+        return jsonify(error='Role must be org_admin, editor, member, or viewer; ownership cannot be assigned.'), 400
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership or not can_manage_workspace(membership['role']):
@@ -464,8 +464,8 @@ def create_workspace_record(organization_id):
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
             return jsonify(error='You do not have access to this organization.'), 403
-        if membership['role'] == 'viewer':
-            return jsonify(error='Viewer membership is read-only.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='This workspace role is read-only. Ask the owner to grant Editor access.'), 403
         cur = db.execute('''INSERT INTO workspace_records
                             (organization_id,record_type,title,payload,created_by,created_at,updated_at)
                             VALUES(?,?,?,?,?,?,?) RETURNING id''',
@@ -497,8 +497,8 @@ def update_workspace_record(organization_id, record_id):
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
             return jsonify(error='You do not have access to this organization.'), 403
-        if membership['role'] == 'viewer':
-            return jsonify(error='Viewer membership is read-only.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='This workspace role is read-only. Ask the owner to grant Editor access.'), 403
         cur = db.execute('''UPDATE workspace_records SET title=?, payload=?, updated_at=?
                             WHERE id=? AND organization_id=?''',
                          (title.strip(), json.dumps(payload, ensure_ascii=False), now(), record_id, organization_id))
