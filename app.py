@@ -140,7 +140,9 @@ def init_db():
             """CREATE TABLE IF NOT EXISTS workspace_records (
                 id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL,
                 record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
-                created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+                created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)"
         ]
         with connect_db() as db:
             for statement in table_sql:
@@ -185,6 +187,8 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL,
             record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
             created_by INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)')
 
 
 def now():
@@ -407,6 +411,15 @@ def add_organization_member(organization_id):
         target = db.execute("SELECT id,status FROM users WHERE email=?", (email,)).fetchone()
         if not target or target['status'] != 'approved':
             return jsonify(error='An approved user with that email was not found.'), 404
+        existing = db.execute("SELECT role,status FROM organization_members WHERE organization_id=? AND user_id=?",
+                              (organization_id, target['id'])).fetchone()
+        # Never allow a membership upsert to demote or replace the owner.
+        if existing and existing['role'] == 'org_owner':
+            return jsonify(error='The workspace owner role cannot be changed through member management.'), 400
+        if role == 'org_admin' and membership['role'] != 'org_owner':
+            return jsonify(error='Only the workspace owner can appoint workspace admins.'), 403
+        if existing and existing['role'] == 'org_admin' and membership['role'] != 'org_owner':
+            return jsonify(error='Only the workspace owner can change an admin membership.'), 403
         stamp = now()
         try:
             db.execute('''INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
@@ -441,8 +454,11 @@ def create_workspace_record(organization_id):
     payload = data.get('payload', {})
     if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer'}:
         return jsonify(error='Unsupported record_type.'), 400
+    title = title.strip()
     if not title or len(title) > 200 or not isinstance(payload, dict):
         return jsonify(error='A title of 1 to 200 characters and a JSON object payload are required.'), 400
+    if len(json.dumps(payload, ensure_ascii=False)) > 100_000:
+        return jsonify(error='Payload must be no larger than 100 KB.'), 400
     stamp = now()
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
@@ -457,6 +473,78 @@ def create_workspace_record(organization_id):
                           g.current_user['id'], stamp, stamp))
         record_id = cur.fetchone()['id']
     return jsonify(ok=True, id=record_id, organization_id=organization_id), 201
+
+
+def workspace_record_json(row):
+    item = dict(row)
+    item['payload'] = json.loads(item['payload'])
+    return item
+
+
+@app.put('/api/organizations/<int:organization_id>/records/<int:record_id>')
+@login_required
+def update_workspace_record(organization_id, record_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error='Expected a JSON object.'), 400
+    title = data.get('title')
+    payload = data.get('payload')
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
+        return jsonify(error='A title of 1 to 200 characters is required.'), 400
+    if not isinstance(payload, dict) or len(json.dumps(payload, ensure_ascii=False)) > 100_000:
+        return jsonify(error='Payload must be a JSON object no larger than 100 KB.'), 400
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] == 'viewer':
+            return jsonify(error='Viewer membership is read-only.'), 403
+        cur = db.execute('''UPDATE workspace_records SET title=?, payload=?, updated_at=?
+                            WHERE id=? AND organization_id=?''',
+                         (title.strip(), json.dumps(payload, ensure_ascii=False), now(), record_id, organization_id))
+        if cur.rowcount != 1:
+            return jsonify(error='Workspace record not found.'), 404
+        row = db.execute('''SELECT id,organization_id,record_type,title,payload,created_by,created_at,updated_at
+                            FROM workspace_records WHERE id=? AND organization_id=?''',
+                         (record_id, organization_id)).fetchone()
+    return jsonify(ok=True, item=workspace_record_json(row))
+
+
+@app.delete('/api/organizations/<int:organization_id>/records/<int:record_id>')
+@login_required
+def delete_workspace_record(organization_id, record_id):
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if not can_manage_workspace(membership['role']):
+            return jsonify(error='Only workspace owners or admins can delete records.'), 403
+        cur = db.execute('DELETE FROM workspace_records WHERE id=? AND organization_id=?',
+                         (record_id, organization_id))
+        if cur.rowcount != 1:
+            return jsonify(error='Workspace record not found.'), 404
+    return jsonify(ok=True, deleted_id=record_id)
+
+
+@app.delete('/api/organizations/<int:organization_id>/members/<int:user_id>')
+@login_required
+def remove_organization_member(organization_id, user_id):
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership or not can_manage_workspace(membership['role']):
+            return jsonify(error='Organization owner or admin access is required.'), 403
+        target = db.execute('''SELECT role FROM organization_members
+                               WHERE organization_id=? AND user_id=? AND status='active' ''',
+                            (organization_id, user_id)).fetchone()
+        if not target:
+            return jsonify(error='Active member not found.'), 404
+        if target['role'] == 'org_owner':
+            return jsonify(error='The workspace owner cannot be removed. Transfer ownership first.'), 400
+        if user_id == g.current_user['id']:
+            return jsonify(error='You cannot remove yourself from this workspace here.'), 400
+        db.execute('UPDATE organization_members SET status=\'removed\' WHERE organization_id=? AND user_id=?',
+                   (organization_id, user_id))
+    return jsonify(ok=True, removed_user_id=user_id)
 
 
 @app.get('/sitemap.xml')

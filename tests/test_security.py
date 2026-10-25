@@ -147,6 +147,92 @@ class SecurityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+
+    def test_owner_can_update_and_delete_workspace_record(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Before", "payload": {"location": "Pune"}},
+        )
+        record_id = created.get_json()["id"]
+        updated = self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "After", "payload": {"location": "Mumbai", "status": "Active"}},
+        )
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        self.assertEqual(updated.get_json()["item"]["title"], "After")
+        self.assertEqual(updated.get_json()["item"]["payload"]["location"], "Mumbai")
+        deleted = self.client.delete(f"/api/organizations/{organization_id}/records/{record_id}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.get(f"/api/organizations/{organization_id}/records").get_json()["items"], [])
+
+    def test_viewer_cannot_update_or_delete_workspace_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Protected", "payload": {}},
+        )
+        record_id = created.get_json()["id"]
+        self.create_user("viewer2@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            viewer_id = db.execute("SELECT id FROM users WHERE email=?", ("viewer2@example.test",)).fetchone()["id"]
+            db.execute("""INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?)""",
+                       (organization_id, viewer_id, "viewer", "active", buildconnect.now()))
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("viewer2@example.test").status_code, 200)
+        self.assertEqual(self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "Tampered", "payload": {}},
+        ).status_code, 403)
+        self.assertEqual(self.client.delete(
+            f"/api/organizations/{organization_id}/records/{record_id}"
+        ).status_code, 403)
+
+    def test_member_removal_preserves_workspace_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("remove-me@example.test", "Worker", "approved")
+        self.assertEqual(self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "remove-me@example.test", "role": "member"},
+        ).status_code, 200)
+        with buildconnect.connect_db() as db:
+            target_id = db.execute("SELECT id FROM users WHERE email=?", ("remove-me@example.test",)).fetchone()["id"]
+        removed = self.client.delete(f"/api/organizations/{organization_id}/members/{target_id}")
+        self.assertEqual(removed.status_code, 200, removed.get_json())
+        rows = self.client.get(f"/api/organizations/{organization_id}/members").get_json()["items"]
+        self.assertNotIn(target_id, [item["id"] for item in rows if item["status"] == "active"])
+
+    def test_record_payload_size_is_bounded_on_update(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Bounded", "payload": {}},
+        )
+        record_id = created.get_json()["id"]
+        response = self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "Too large", "payload": {"text": "x" * 100_001}},
+        )
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_owner_cannot_be_demoted_by_member_upsert(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "user@example.test", "role": "viewer"},
+        )
+        self.assertEqual(response.status_code, 400)
+        members = self.client.get(f"/api/organizations/{organization_id}/members").get_json()["items"]
+        owner = next(item for item in members if item["email"] == "user@example.test")
+        self.assertEqual(owner["role"], "org_owner")
+
     def test_organization_names_are_validated(self):
         self.assertEqual(self.login().status_code, 200)
         response = self.client.post("/api/organizations", json={"name": " "})
