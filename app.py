@@ -141,7 +141,12 @@ def init_db():
                 id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL,
                 record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
                 created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS project_applications (
+                id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL, record_id BIGINT NOT NULL,
+                worker_id BIGINT NOT NULL, message TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL, UNIQUE(record_id, worker_id))""",
             "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)",
             "CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)"
         ]
         with connect_db() as db:
@@ -187,7 +192,12 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL,
             record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
             created_by INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS project_applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL, record_id INTEGER NOT NULL,
+            worker_id INTEGER NOT NULL, message TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL, UNIQUE(record_id, worker_id))''')
         db.execute('CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)')
 
 
@@ -437,6 +447,91 @@ def list_workspace_records(organization_id):
                           (organization_id,)).fetchall()
     items = [{**dict(row), 'payload': json.loads(row['payload'])} for row in rows]
     return jsonify(items=items)
+
+
+
+@app.get('/api/worker/projects')
+@login_required
+def list_worker_projects():
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Only approved Worker accounts can browse projects available for applications.'), 403
+    with connect_db() as db:
+        rows = db.execute("""SELECT id, organization_id, title, payload, created_at FROM workspace_records
+                             WHERE record_type='project' ORDER BY id DESC LIMIT 1000""").fetchall()
+        applications = db.execute('SELECT record_id, status FROM project_applications WHERE worker_id=?',
+                                  (g.current_user['id'],)).fetchall()
+    applied = {row['record_id']: row['status'] for row in applications}
+    items = []
+    for row in rows:
+        payload = json.loads(row['payload'])
+        if payload.get('open_for_workers') is not True or str(payload.get('status', '')).lower() == 'completed':
+            continue
+        items.append({'id': row['id'], 'organization_id': row['organization_id'], 'title': row['title'],
+                      'location': str(payload.get('location', ''))[:200],
+                      'status': str(payload.get('status', 'Planning'))[:60],
+                      'trade': str(payload.get('worker_trade', 'Any trade'))[:80],
+                      'description': str(payload.get('work_description', ''))[:1000],
+                      'pay': str(payload.get('worker_pay', 'Discuss with project owner'))[:100],
+                      'created_at': row['created_at'], 'application_status': applied.get(row['id'])})
+    return jsonify(items=items)
+
+
+@app.post('/api/worker/projects/<int:record_id>/apply')
+@login_required
+def apply_for_worker_project(record_id):
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Only Worker accounts can apply to projects.'), 403
+    data = request.get_json(silent=True) or {}
+    message = str(data.get('message', '')).strip()[:1000]
+    with connect_db() as db:
+        row = db.execute("""SELECT id, organization_id, payload FROM workspace_records
+                            WHERE id=? AND record_type='project'""", (record_id,)).fetchone()
+        if not row:
+            return jsonify(error='Project not found.'), 404
+        payload = json.loads(row['payload'])
+        if payload.get('open_for_workers') is not True or str(payload.get('status', '')).lower() == 'completed':
+            return jsonify(error='This project is not accepting worker applications.'), 403
+        try:
+            db.execute("""INSERT INTO project_applications
+                          (organization_id, record_id, worker_id, message, status, created_at)
+                          VALUES(?,?,?,?,?,?)""",
+                       (row['organization_id'], record_id, g.current_user['id'], message, 'pending', now()))
+        except DB_INTEGRITY_ERRORS:
+            return jsonify(error='You have already applied to this project.'), 409
+    return jsonify(ok=True, message='Application submitted to the project owner.'), 201
+
+
+@app.get('/api/worker/applications')
+@login_required
+def list_my_worker_applications():
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Only Worker accounts can view worker applications.'), 403
+    with connect_db() as db:
+        rows = db.execute("""SELECT a.id, a.record_id, a.status, a.message, a.created_at, r.title,
+                                    o.name AS workspace_name
+                             FROM project_applications a JOIN workspace_records r ON r.id=a.record_id
+                             JOIN organizations o ON o.id=a.organization_id
+                             WHERE a.worker_id=? ORDER BY a.id DESC LIMIT 500""",
+                          (g.current_user['id'],)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.get('/api/organizations/<int:organization_id>/applications')
+@login_required
+def list_workspace_applications(organization_id):
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='You cannot view project applications in this workspace.'), 403
+        rows = db.execute("""SELECT a.id, a.record_id, a.worker_id, a.message, a.status, a.created_at,
+                                    u.name AS worker_name, u.email AS worker_email, r.title AS project_title
+                             FROM project_applications a JOIN users u ON u.id=a.worker_id
+                             JOIN workspace_records r ON r.id=a.record_id
+                             WHERE a.organization_id=? ORDER BY a.id DESC LIMIT 500""",
+                          (organization_id,)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
 
 
 @app.post('/api/organizations/<int:organization_id>/records')
