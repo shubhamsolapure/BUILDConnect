@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("workspace_records", "organization_members", "organizations", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -86,6 +86,80 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+
+
+    def create_organization(self, name="Test Workspace"):
+        response = self.client.post("/api/organizations", json={"name": name})
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["organization"]["id"]
+
+    def test_user_can_create_org_and_is_owner(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        response = self.client.get(f"/api/organizations/{organization_id}/members")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["items"][0]["role"], "org_owner")
+
+    def test_non_member_cannot_read_organization_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.assertEqual(self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Private project", "payload": {}},
+        ).status_code, 201)
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("outsider@example.test").status_code, 401)  # unknown account
+        # Create and authenticate a second approved user.
+        self.create_user("outsider@example.test", "Homeowner", "approved")
+        self.assertEqual(self.login("outsider@example.test").status_code, 200)
+        response = self.client.get(f"/api/organizations/{organization_id}/records")
+        self.assertEqual(response.status_code, 403)
+
+    def test_viewer_cannot_create_workspace_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("viewer@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            viewer_id = db.execute("SELECT id FROM users WHERE email=?", ("viewer@example.test",)).fetchone()["id"]
+            db.execute("""INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?)""",
+                       (organization_id, viewer_id, "viewer", "active", buildconnect.now()))
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("viewer@example.test").status_code, 200)
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Not allowed", "payload": {}},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_owner_can_add_approved_member_but_cannot_grant_owner(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("member@example.test", "Worker", "approved")
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "member@example.test", "role": "member"},
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "member@example.test", "role": "org_owner"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_organization_names_are_validated(self):
+        self.assertEqual(self.login().status_code, 200)
+        response = self.client.post("/api/organizations", json={"name": " "})
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_admin_cannot_create_records_for_nonexistent_organization(self):
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        response = self.client.post(
+            "/api/organizations/999999/records",
+            json={"record_type": "project", "title": "Orphan record", "payload": {}},
+        )
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == "__main__":
