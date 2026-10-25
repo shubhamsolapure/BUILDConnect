@@ -129,7 +129,18 @@ def init_db():
             """CREATE TABLE IF NOT EXISTS work_offers (
                 id BIGSERIAL PRIMARY KEY, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
                 channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
-                status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)"""
+                status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS organizations (
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, created_by BIGINT NOT NULL,
+                created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS organization_members (
+                organization_id BIGINT NOT NULL, user_id BIGINT NOT NULL, role TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL,
+                PRIMARY KEY (organization_id, user_id))""",
+            """CREATE TABLE IF NOT EXISTS workspace_records (
+                id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL,
+                record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
+                created_by BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
         ]
         with connect_db() as db:
             for statement in table_sql:
@@ -163,6 +174,17 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
             channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
             status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS organizations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            created_by INTEGER NOT NULL, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS organization_members (
+            organization_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL, PRIMARY KEY (organization_id, user_id))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS workspace_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL,
+            record_type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL,
+            created_by INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
 
 
 def now():
@@ -304,6 +326,134 @@ def logout():
 def index():
     # Serve the React/JSX HTML directly; Jinja would parse JavaScript curly braces.
     return send_file(BASE_DIR / 'templates' / 'index.html')
+
+
+
+def organization_membership(db, organization_id, user_id):
+    """Return an active membership, or None. Global Admins retain support access."""
+    user = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
+    if user and user['role'] == 'Admin':
+        return {'role': 'org_owner', 'status': 'active'}
+    return db.execute(
+        "SELECT role, status FROM organization_members WHERE organization_id=? AND user_id=? AND status='active'",
+        (organization_id, user_id)
+    ).fetchone()
+
+
+def can_manage_workspace(role):
+    return role in {'org_owner', 'org_admin'}
+
+
+@app.get('/api/organizations')
+@login_required
+def list_organizations():
+    with connect_db() as db:
+        rows = db.execute('''SELECT o.id, o.name, o.created_at, m.role AS membership_role
+                             FROM organizations o JOIN organization_members m ON m.organization_id=o.id
+                             WHERE m.user_id=? AND m.status='active' ORDER BY o.id''',
+                          (g.current_user['id'],)).fetchall()
+        if g.current_user['role'] == 'Admin':
+            rows = db.execute('''SELECT o.id, o.name, o.created_at, 'org_owner' AS membership_role
+                                 FROM organizations o ORDER BY o.id''').fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/organizations')
+@login_required
+def create_organization():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name', '')).strip()
+    if not name or len(name) > 120:
+        return jsonify(error='Organization name must contain 1 to 120 characters.'), 400
+    stamp = now()
+    with connect_db() as db:
+        cur = db.execute('INSERT INTO organizations(name,created_by,created_at) VALUES(?,?,?) RETURNING id',
+                         (name, g.current_user['id'], stamp))
+        organization_id = cur.fetchone()['id']
+        db.execute('''INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                      VALUES(?,?,?,?,?)''',
+                   (organization_id, g.current_user['id'], 'org_owner', 'active', stamp))
+    return jsonify(ok=True, organization={'id': organization_id, 'name': name, 'role': 'org_owner'}), 201
+
+
+@app.get('/api/organizations/<int:organization_id>/members')
+@login_required
+def list_organization_members(organization_id):
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        rows = db.execute('''SELECT u.id, u.name, u.email, m.role, m.status, m.created_at
+                             FROM organization_members m JOIN users u ON u.id=m.user_id
+                             WHERE m.organization_id=? ORDER BY u.id''', (organization_id,)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/organizations/<int:organization_id>/members')
+@login_required
+def add_organization_member(organization_id):
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()[:254]
+    role = str(data.get('role', 'member')).strip().lower()
+    if role not in {'org_admin', 'member', 'viewer'}:
+        return jsonify(error='Role must be org_admin, member, or viewer; ownership cannot be assigned.'), 400
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership or not can_manage_workspace(membership['role']):
+            return jsonify(error='Organization owner or admin access is required.'), 403
+        target = db.execute("SELECT id,status FROM users WHERE email=?", (email,)).fetchone()
+        if not target or target['status'] != 'approved':
+            return jsonify(error='An approved user with that email was not found.'), 404
+        stamp = now()
+        try:
+            db.execute('''INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?) ON CONFLICT(organization_id,user_id) DO UPDATE SET
+                          role=excluded.role,status='active' ''',
+                       (organization_id, target['id'], role, 'active', stamp))
+        except DB_INTEGRITY_ERRORS:
+            return jsonify(error='Could not add this member.'), 409
+    return jsonify(ok=True, user_id=target['id'], role=role), 200
+
+
+@app.get('/api/organizations/<int:organization_id>/records')
+@login_required
+def list_workspace_records(organization_id):
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        rows = db.execute('''SELECT id,organization_id,record_type,title,payload,created_by,created_at,updated_at
+                             FROM workspace_records WHERE organization_id=? ORDER BY id DESC LIMIT 500''',
+                          (organization_id,)).fetchall()
+    items = [{**dict(row), 'payload': json.loads(row['payload'])} for row in rows]
+    return jsonify(items=items)
+
+
+@app.post('/api/organizations/<int:organization_id>/records')
+@login_required
+def create_workspace_record(organization_id):
+    data = request.get_json(silent=True) or {}
+    record_type = str(data.get('record_type', '')).strip().lower()
+    title = str(data.get('title', '')).strip()
+    payload = data.get('payload', {})
+    if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer'}:
+        return jsonify(error='Unsupported record_type.'), 400
+    if not title or len(title) > 200 or not isinstance(payload, dict):
+        return jsonify(error='A title of 1 to 200 characters and a JSON object payload are required.'), 400
+    stamp = now()
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] == 'viewer':
+            return jsonify(error='Viewer membership is read-only.'), 403
+        cur = db.execute('''INSERT INTO workspace_records
+                            (organization_id,record_type,title,payload,created_by,created_at,updated_at)
+                            VALUES(?,?,?,?,?,?,?) RETURNING id''',
+                         (organization_id, record_type, title, json.dumps(payload, ensure_ascii=False),
+                          g.current_user['id'], stamp, stamp))
+        record_id = cur.fetchone()['id']
+    return jsonify(ok=True, id=record_id, organization_id=organization_id), 201
 
 
 @app.get('/sitemap.xml')
