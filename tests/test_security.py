@@ -295,6 +295,34 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+
+    def test_global_admin_has_no_implicit_workspace_access(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization("Private workspace")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        organizations = self.client.get("/api/organizations").get_json()["items"]
+        self.assertNotIn(organization_id, [item["id"] for item in organizations])
+        self.assertEqual(self.client.get(f"/api/organizations/{organization_id}/members").status_code, 403)
+        self.assertEqual(self.client.get(f"/api/organizations/{organization_id}/records").status_code, 403)
+
+    def test_workspace_admin_cannot_remove_another_workspace_admin(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("admin-one@example.test", "Worker", "approved")
+        self.create_user("admin-two@example.test", "Homeowner", "approved")
+        for email in ("admin-one@example.test", "admin-two@example.test"):
+            self.assertEqual(self.client.post(
+                f"/api/organizations/{organization_id}/members",
+                json={"email": email, "role": "org_admin"},
+            ).status_code, 200)
+        with buildconnect.connect_db() as db:
+            target_id = db.execute("SELECT id FROM users WHERE email=?", ("admin-two@example.test",)).fetchone()["id"]
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("admin-one@example.test").status_code, 200)
+        response = self.client.delete(f"/api/organizations/{organization_id}/members/{target_id}")
+        self.assertEqual(response.status_code, 403, response.get_json())
+
     def test_admin_cannot_create_records_for_nonexistent_organization(self):
         self.assertEqual(self.login("admin@example.test").status_code, 200)
         response = self.client.post(
