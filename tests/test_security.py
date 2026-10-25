@@ -115,6 +115,62 @@ class SecurityRegressionTests(unittest.TestCase):
         response = self.client.get(f"/api/organizations/{organization_id}/records")
         self.assertEqual(response.status_code, 403)
 
+
+    def test_member_cannot_create_or_update_workspace_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Protected", "payload": {}},
+        )
+        self.assertEqual(created.status_code, 201)
+        record_id = created.get_json()["id"]
+        self.create_user("ordinary-member@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            member_id = db.execute("SELECT id FROM users WHERE email=?", ("ordinary-member@example.test",)).fetchone()["id"]
+            db.execute("""INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?)""",
+                       (organization_id, member_id, "member", "active", buildconnect.now()))
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("ordinary-member@example.test").status_code, 200)
+        self.assertEqual(self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Unauthorized", "payload": {}},
+        ).status_code, 403)
+        self.assertEqual(self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "Tampered", "payload": {}},
+        ).status_code, 403)
+
+    def test_editor_can_create_and_update_but_cannot_delete_or_manage_members(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("editor@example.test", "Homeowner", "approved")
+        with buildconnect.connect_db() as db:
+            editor_id = db.execute("SELECT id FROM users WHERE email=?", ("editor@example.test",)).fetchone()["id"]
+            db.execute("""INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?)""",
+                       (organization_id, editor_id, "editor", "active", buildconnect.now()))
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("editor@example.test").status_code, 200)
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Editor project", "payload": {}},
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        record_id = created.get_json()["id"]
+        self.assertEqual(self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "Edited by editor", "payload": {"status": "Planning"}},
+        ).status_code, 200)
+        self.assertEqual(self.client.delete(
+            f"/api/organizations/{organization_id}/records/{record_id}"
+        ).status_code, 403)
+        self.assertEqual(self.client.post(
+            f"/api/organizations/{organization_id}/members",
+            json={"email": "user@example.test", "role": "viewer"},
+        ).status_code, 403)
+
     def test_viewer_cannot_create_workspace_records(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
