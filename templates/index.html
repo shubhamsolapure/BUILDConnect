@@ -234,6 +234,9 @@
             const [newProjectTitle, setNewProjectTitle] = useState('');
             const [newProjectLocation, setNewProjectLocation] = useState('');
             const [newProjectStatus, setNewProjectStatus] = useState('Planning');
+            const [workspaceMembers, setWorkspaceMembers] = useState([]);
+            const [memberEmail, setMemberEmail] = useState('');
+            const [memberRole, setMemberRole] = useState('member');
 
             const loadOrganizations = async () => {
                 setWorkspaceError('');
@@ -283,6 +286,83 @@
                 if (authUser && selectedOrganizationId) loadWorkspaceRecords(selectedOrganizationId);
                 else setWorkspaceRecords([]);
             }, [authUser, selectedOrganizationId]);
+
+
+            const loadWorkspaceMembers = async (organizationId) => {
+                if (!organizationId) { setWorkspaceMembers([]); return; }
+                try {
+                    const response = await fetch(`/api/organizations/${organizationId}/members`);
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not load workspace members.');
+                    setWorkspaceMembers(Array.isArray(data.items) ? data.items : []);
+                } catch (error) { setWorkspaceError(error.message || 'Could not load members.'); }
+            };
+
+            useEffect(() => {
+                if (authUser && selectedOrganizationId) loadWorkspaceMembers(selectedOrganizationId);
+                else setWorkspaceMembers([]);
+            }, [authUser, selectedOrganizationId]);
+
+            const addWorkspaceMember = async (event) => {
+                event.preventDefault();
+                setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/members`, {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({email: memberEmail, role: memberRole})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not add member.');
+                    setMemberEmail('');
+                    setWorkspaceNotice('Workspace member added or role updated.');
+                    await loadWorkspaceMembers(selectedOrganizationId);
+                } catch (error) { setWorkspaceError(error.message || 'Could not add member.'); }
+            };
+
+            const removeWorkspaceMember = async (member) => {
+                if (!window.confirm(`Remove ${member.name} from this workspace? Their projects will be preserved.`)) return;
+                setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/members/${member.id}`, {method: 'DELETE'});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not remove member.');
+                    setWorkspaceNotice('Member removed. Workspace records were preserved.');
+                    await loadWorkspaceMembers(selectedOrganizationId);
+                } catch (error) { setWorkspaceError(error.message || 'Could not remove member.'); }
+            };
+
+            const editWorkspaceRecord = async (record) => {
+                if (!selectedOrganizationId) return;
+                const title = window.prompt('Project title', record.title);
+                if (title === null) return;
+                const location = window.prompt('Project location', record.payload?.location || '');
+                if (location === null) return;
+                const status = window.prompt('Project status', record.payload?.status || 'Planning');
+                if (status === null) return;
+                setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/records/${record.id}`, {
+                        method: 'PUT', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({title, payload: {...(record.payload || {}), location, status}})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not update project.');
+                    setWorkspaceNotice('Project updated.');
+                    await loadWorkspaceRecords(selectedOrganizationId);
+                } catch (error) { setWorkspaceError(error.message || 'Could not update project.'); }
+            };
+
+            const deleteWorkspaceRecord = async (record) => {
+                if (!window.confirm(`Permanently delete "${record.title}"? This cannot be undone.`)) return;
+                setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/records/${record.id}`, {method: 'DELETE'});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not delete project.');
+                    setWorkspaceNotice('Project deleted.');
+                    await loadWorkspaceRecords(selectedOrganizationId);
+                } catch (error) { setWorkspaceError(error.message || 'Could not delete project.'); }
+            };
 
             const createOrganization = async (event) => {
                 event.preventDefault();
@@ -555,6 +635,27 @@
                                 </div>
                             </div>
                             <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+                                <h3 className="font-semibold mb-3">Workspace members</h3>
+                                {organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role && ['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId)).membership_role) && (
+                                    <form onSubmit={addWorkspaceMember} className="grid gap-2 sm:grid-cols-[1fr_150px_auto] mb-4">
+                                        <label className="sr-only" htmlFor="workspace-member-email">Approved member email</label>
+                                        <input id="workspace-member-email" type="email" required maxLength="254" value={memberEmail} onChange={e => setMemberEmail(e.target.value)} placeholder="Approved user's email" className="rounded-lg border p-2.5 dark:bg-slate-800" />
+                                        <select value={memberRole} onChange={e => setMemberRole(e.target.value)} className="rounded-lg border p-2.5 dark:bg-slate-800">
+                                            <option value="member">Member</option><option value="org_admin">Workspace admin</option><option value="viewer">Viewer (read-only)</option>
+                                        </select>
+                                        <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Add member</button>
+                                    </form>
+                                )}
+                                {workspaceMembers.length === 0 ? <p className="text-sm text-slate-500">No members found, or membership is still loading.</p> : (
+                                    <div className="space-y-2">
+                                        {workspaceMembers.map(member => <div key={member.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 dark:border-slate-700">
+                                            <div><p className="font-medium">{member.name}</p><p className="text-xs text-slate-500">{member.email} · {member.role} · {member.status}</p></div>
+                                            {['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && member.role !== 'org_owner' && member.status === 'active' && <button type="button" onClick={() => removeWorkspaceMember(member)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Remove</button>}
+                                        </div>)}
+                                    </div>
+                                )}
+                            </div>
+                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
                                 <div className="mb-3 flex items-center justify-between gap-3">
                                     <h3 className="font-semibold">Workspace records</h3>
                                     <span className="text-xs text-slate-500">{workspaceRecords.length} record(s)</span>
@@ -570,7 +671,11 @@
                                             </div>
                                             {record.payload?.location && <p className="mt-2 text-sm text-slate-500">Location: {record.payload.location}</p>}
                                             {record.payload?.status && <p className="mt-1 text-sm text-slate-500">Status: {record.payload.status}</p>}
-                                            <p className="mt-2 text-xs text-slate-400">Saved {record.created_at ? new Date(record.created_at).toLocaleString() : ''}</p>
+                                            <p className="mt-2 text-xs text-slate-400">Updated {record.updated_at ? new Date(record.updated_at).toLocaleString() : (record.created_at ? new Date(record.created_at).toLocaleString() : '')}</p>
+                                            {record.record_type === 'project' && organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role !== 'viewer' && <div className="mt-3 flex gap-2">
+                                                <button type="button" onClick={() => editWorkspaceRecord(record)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>
+                                                {['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <button type="button" onClick={() => deleteWorkspaceRecord(record)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Delete</button>}
+                                            </div>}
                                         </article>)}
                                     </div>
                                 }
