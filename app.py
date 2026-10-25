@@ -411,6 +411,15 @@ def add_organization_member(organization_id):
         target = db.execute("SELECT id,status FROM users WHERE email=?", (email,)).fetchone()
         if not target or target['status'] != 'approved':
             return jsonify(error='An approved user with that email was not found.'), 404
+        existing = db.execute("SELECT role,status FROM organization_members WHERE organization_id=? AND user_id=?",
+                              (organization_id, target['id'])).fetchone()
+        # Never allow a membership upsert to demote or replace the owner.
+        if existing and existing['role'] == 'org_owner':
+            return jsonify(error='The workspace owner role cannot be changed through member management.'), 400
+        if role == 'org_admin' and membership['role'] != 'org_owner':
+            return jsonify(error='Only the workspace owner can appoint workspace admins.'), 403
+        if existing and existing['role'] == 'org_admin' and membership['role'] != 'org_owner':
+            return jsonify(error='Only the workspace owner can change an admin membership.'), 403
         stamp = now()
         try:
             db.execute('''INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
