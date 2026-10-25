@@ -14,10 +14,10 @@ This project is being hardened incrementally. Passing automated tests does **not
 ## Workspace capabilities in this release
 
 - Organization-scoped project listing and creation.
-- Project editing for active workspace members who are not viewers.
+- Project creation and editing for workspace owners, workspace admins, and explicitly assigned editors. Ordinary members and viewers are read-only.
 - Project deletion restricted to workspace owners/admins, with an explicit browser confirmation.
 - Listing workspace members, adding approved accounts, changing their workspace role, and removing members without deleting their records.
-- Viewer role is read-only. Workspace access is checked server-side on every request.
+- Ordinary members and viewers are read-only. Workspace access is checked server-side on every request; global Admin status does not automatically grant access to private workspaces.
 - Record JSON payloads are bounded to 100 KB and database lookups use indexes.
 - Automated regression tests cover authentication, workspace isolation, viewer restrictions, project CRUD, and member removal.
 - GitHub Actions runs the Python regression suite for pull requests and pushes to main.
