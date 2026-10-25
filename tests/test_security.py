@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("workspace_records", "organization_members", "organizations", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("project_applications", "workspace_records", "organization_members", "organizations", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
