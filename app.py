@@ -116,7 +116,7 @@ def init_db():
                 email_key TEXT PRIMARY KEY, window_started DOUBLE PRECISION NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0)""",
             """CREATE TABLE IF NOT EXISTS users (
-                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, phone TEXT UNIQUE,
                 password_hash TEXT NOT NULL, role TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS app_state (
@@ -156,6 +156,9 @@ def init_db():
                 "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='users'").fetchall()}
             if 'status' not in columns:
                 db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
+            if 'phone' not in columns:
+                db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
         return
     with connect_db() as db:
@@ -164,11 +167,14 @@ def init_db():
             attempts INTEGER NOT NULL DEFAULT 0)''')
         db.execute('''CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE, phone TEXT, password_hash TEXT NOT NULL,
             role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)''')
         columns = {row['name'] for row in db.execute('PRAGMA table_info(users)').fetchall()}
         if 'status' not in columns:
             db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
+        if 'phone' not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
         db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
         db.execute('''CREATE TABLE IF NOT EXISTS app_state (
             id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)''')
@@ -207,7 +213,20 @@ def now():
 
 
 def safe_user(row):
-    return {'id': row['id'], 'name': row['name'], 'email': row['email'], 'role': row['role'], 'status': row['status']}
+    return {'id': row['id'], 'name': row['name'], 'email': row['email'], 'phone': row['phone'], 'role': row['role'], 'status': row['status']}
+
+
+def normalize_indian_phone(value):
+    """Normalize an Indian mobile number to +91XXXXXXXXXX, or return None."""
+    raw = str(value or '').strip()
+    digits = re.sub(r'[^0-9]', '', raw)
+    if len(digits) == 10 and digits[0] in '6789':
+        return '+91' + digits
+    if len(digits) == 12 and digits.startswith('91') and digits[2] in '6789':
+        return '+' + digits
+    if raw.startswith('+') and len(digits) == 12 and digits.startswith('91') and digits[2] in '6789':
+        return '+' + digits
+    return None
 
 
 def login_required(view):
@@ -234,11 +253,14 @@ def register():
     data = request.get_json(silent=True) or {}
     name = str(data.get('name', '')).strip()[:100]
     email = str(data.get('email', '')).strip().lower()[:254]
+    phone = normalize_indian_phone(data.get('phone', ''))
     password = data.get('password', '')
     role = str(data.get('role', 'Homeowner')).strip().title()
     allowed_roles = {'Homeowner', 'Engineer', 'Contractor', 'Worker', 'Supplier'}
     if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
         return jsonify(error='Enter your name and a valid email address.'), 400
+    if not phone:
+        return jsonify(error='Enter a valid 10-digit Indian mobile number.'), 400
     if not isinstance(password, str) or len(password) < 10:
         return jsonify(error='Password must be at least 10 characters long.'), 400
     if role not in allowed_roles:
@@ -246,24 +268,26 @@ def register():
     try:
         with connect_db() as db:
             cur = db.execute(
-                'INSERT INTO users(name,email,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?) RETURNING id',
-                (name, email, generate_password_hash(password), role, 'pending', now())
+                'INSERT INTO users(name,email,phone,password_hash,role,status,created_at) VALUES(?,?,?,?,?,?,?) RETURNING id',
+                (name, email, phone, generate_password_hash(password), role, 'pending', now())
             )
             user_id = cur.fetchone()['id']
-            row = db.execute('SELECT id,name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
+            row = db.execute('SELECT id,name,email,phone,role FROM users WHERE id=?', (user_id,)).fetchone()
     except DB_INTEGRITY_ERRORS:
-        return jsonify(error='An account with this email already exists. Please log in.'), 409
+        return jsonify(error='An account with this email or mobile number already exists. Please log in.'), 409
     return jsonify(message='Registration received. An Admin must approve your account before you can log in.'), 202
 
 
 @app.post('/api/auth/login')
 def login():
     data = request.get_json(silent=True) or {}
-    email = str(data.get('email', '')).strip().lower()[:254]
+    identifier = str(data.get('identifier', data.get('email', ''))).strip()[:254]
+    email = identifier.lower()
+    phone = normalize_indian_phone(identifier)
     password = data.get('password', '')
-    # Rate-limit failed attempts by a one-way hash of the normalized email.
-    # This avoids storing raw email addresses in the throttle table.
-    email_key = hashlib.sha256(email.encode('utf-8')).hexdigest()
+    # Hash the identifier before using it as a rate-limit key; never store it raw.
+    rate_key_value = phone or email
+    email_key = hashlib.sha256(rate_key_value.encode('utf-8')).hexdigest()
     current_time = time.time()
     window_seconds = 15 * 60
     max_attempts = 8
@@ -273,7 +297,10 @@ def login():
             return jsonify(error='Too many failed login attempts. Please wait 15 minutes before trying again.'), 429
         if attempt and current_time - attempt['window_started'] >= window_seconds:
             db.execute('DELETE FROM auth_attempts WHERE email_key=?', (email_key,))
-        row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
+        if phone:
+            row = db.execute('SELECT * FROM users WHERE phone=?', (phone,)).fetchone()
+        else:
+            row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
     if not row or not isinstance(password, str) or not check_password_hash(row['password_hash'], password):
         with connect_db() as db:
             db.execute('''INSERT INTO auth_attempts(email_key, window_started, attempts) VALUES(?,?,1)
@@ -281,7 +308,7 @@ def login():
                           window_started=CASE WHEN ? - auth_attempts.window_started >= ? THEN ? ELSE auth_attempts.window_started END,
                           attempts=CASE WHEN ? - auth_attempts.window_started >= ? THEN 1 ELSE auth_attempts.attempts + 1 END''',
                        (email_key, current_time, current_time, window_seconds, current_time, current_time, window_seconds))
-        return jsonify(error='Invalid email or password.'), 401
+        return jsonify(error='Invalid email/mobile number or password.'), 401
     with connect_db() as db:
         db.execute('DELETE FROM auth_attempts WHERE email_key=?', (email_key,))
     if row['status'] != 'approved':
