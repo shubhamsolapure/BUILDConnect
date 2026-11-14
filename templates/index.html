@@ -292,6 +292,12 @@
             const [newProjectTrade, setNewProjectTrade] = useState('Any trade');
             const [newProjectDescription, setNewProjectDescription] = useState('');
             const [newProjectPay, setNewProjectPay] = useState('');
+            const [procurementMaterial, setProcurementMaterial] = useState('');
+            const [procurementQuantity, setProcurementQuantity] = useState('');
+            const [procurementUnit, setProcurementUnit] = useState('bags');
+            const [procurementNeededBy, setProcurementNeededBy] = useState('');
+            const [procurementNotes, setProcurementNotes] = useState('');
+            const [procurementSubmitting, setProcurementSubmitting] = useState(false);
             const [workerProjects, setWorkerProjects] = useState([]);
             const [workerApplications, setWorkerApplications] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
@@ -511,6 +517,48 @@
                 } catch (error) {
                     setWorkspaceError(error.message || 'Could not create workspace.');
                 }
+            };
+
+            const createProcurementRequest = async (event) => {
+                event.preventDefault();
+                const role = organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role;
+                if (!selectedOrganizationId || !['org_owner','org_admin','editor'].includes(role)) {
+                    setWorkspaceError('You need Editor access to create a procurement request.');
+                    return;
+                }
+                const quantity = Number(procurementQuantity);
+                if (!procurementMaterial.trim() || !Number.isFinite(quantity) || quantity <= 0) {
+                    setWorkspaceError('Enter a material name and a quantity greater than zero.');
+                    return;
+                }
+                setProcurementSubmitting(true); setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/records`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            record_type: 'procurement',
+                            title: procurementMaterial.trim(),
+                            payload: {
+                                material: procurementMaterial.trim(),
+                                quantity,
+                                unit: procurementUnit,
+                                needed_by: procurementNeededBy || '',
+                                notes: procurementNotes.trim(),
+                                status: 'Request drafted',
+                                request_type: 'material_quote_request'
+                            }
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save procurement request.');
+                    setProcurementMaterial(''); setProcurementQuantity(''); setProcurementUnit('bags');
+                    setProcurementNeededBy(''); setProcurementNotes('');
+                    setWorkspaceNotice('Material request saved to this organization workspace.');
+                    await loadWorkspaceRecords(selectedOrganizationId);
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not save procurement request.');
+                } finally { setProcurementSubmitting(false); }
             };
 
             const createWorkspaceProject = async (event) => {
@@ -863,6 +911,42 @@
                                         </div>)}
                                     </div>
                                 )}
+                            </div>
+                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+                                <div className="mb-3">
+                                    <h3 className="font-semibold">Material procurement requests</h3>
+                                    <p className="mt-1 text-sm text-slate-500">Record material requirements for your organization and keep quantities, delivery dates, and notes in one place.</p>
+                                </div>
+                                {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <form onSubmit={createProcurementRequest} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 md:grid-cols-2">
+                                    <label className="block text-sm md:col-span-2">Material or item needed
+                                        <input required maxLength="200" value={procurementMaterial} onChange={e => setProcurementMaterial(e.target.value)} placeholder="e.g. OPC cement, TMT bars, sand" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                    </label>
+                                    <label className="block text-sm">Quantity
+                                        <input required type="number" min="0.01" step="any" value={procurementQuantity} onChange={e => setProcurementQuantity(e.target.value)} placeholder="e.g. 100" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                    </label>
+                                    <label className="block text-sm">Unit
+                                        <select value={procurementUnit} onChange={e => setProcurementUnit(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800">
+                                            <option value="bags">Bags</option><option value="kg">Kilograms (kg)</option><option value="tonnes">Tonnes</option><option value="cubic metres">Cubic metres (m³)</option><option value="pieces">Pieces</option><option value="loads">Loads</option><option value="litres">Litres</option><option value="other">Other</option>
+                                        </select>
+                                    </label>
+                                    <label className="block text-sm">Needed by (optional)
+                                        <input type="date" value={procurementNeededBy} onChange={e => setProcurementNeededBy(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                    </label>
+                                    <label className="block text-sm">Delivery / specification notes (optional)
+                                        <input maxLength="1000" value={procurementNotes} onChange={e => setProcurementNotes(e.target.value)} placeholder="Grade, size, delivery location…" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                    </label>
+                                    <button type="submit" disabled={procurementSubmitting || !selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 md:col-span-2">{procurementSubmitting ? 'Saving request…' : 'Save material request'}</button>
+                                </form>}
+                                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                                    {workspaceRecords.filter(record => record.record_type === 'procurement').map(record => <article key={record.id} className="rounded-xl border border-emerald-100 p-4 dark:border-emerald-900">
+                                        <div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">{record.payload?.status || 'Request drafted'}</span></div>
+                                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Quantity: {record.payload?.quantity} {record.payload?.unit}</p>
+                                        {record.payload?.needed_by && <p className="mt-1 text-sm text-slate-500">Needed by: {record.payload.needed_by}</p>}
+                                        {record.payload?.notes && <p className="mt-2 text-sm text-slate-500">{record.payload.notes}</p>}
+                                        <p className="mt-2 text-xs text-slate-400">Saved {record.created_at ? new Date(record.created_at).toLocaleString() : ''}</p>
+                                    </article>)}
+                                    {workspaceRecords.filter(record => record.record_type === 'procurement').length === 0 && <p className="text-sm text-slate-500 md:col-span-2">No material requests yet. Create one above to keep procurement requirements with this organization.</p>}
+                                </div>
                             </div>
                             <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
                                 <div className="mb-3 flex items-center justify-between gap-3">

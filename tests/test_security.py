@@ -374,6 +374,35 @@ class SecurityRegressionTests(unittest.TestCase):
             json={"status": "not-a-status"},
         ).status_code, 400)
 
+
+    def test_editor_can_create_organization_procurement_request_and_it_persists(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "procurement", "title": "OPC cement",
+                  "payload": {"quantity": 100, "unit": "bags", "status": "Request drafted"}},
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        listed = self.client.get(f"/api/organizations/{organization_id}/records")
+        self.assertEqual(listed.status_code, 200)
+        item = next(row for row in listed.get_json()["items"] if row["record_type"] == "procurement")
+        self.assertEqual(item["title"], "OPC cement")
+        self.assertEqual(item["payload"]["quantity"], 100)
+
+    def test_worker_cannot_create_procurement_request(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("procurement-worker@example.test", "Worker", "approved")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("procurement-worker@example.test").status_code, 200)
+        response = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "procurement", "title": "Cement",
+                  "payload": {"quantity": 10, "unit": "bags"}},
+        )
+        self.assertEqual(response.status_code, 403)
+
     def test_admin_cannot_create_records_for_nonexistent_organization(self):
         self.assertEqual(self.login("admin@example.test").status_code, 200)
         response = self.client.post(
