@@ -116,7 +116,7 @@ def init_db():
                 email_key TEXT PRIMARY KEY, window_started DOUBLE PRECISION NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0)""",
             """CREATE TABLE IF NOT EXISTS users (
-                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, phone TEXT UNIQUE,
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, phone TEXT UNIQUE,
                 password_hash TEXT NOT NULL, role TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS app_state (
@@ -158,6 +158,8 @@ def init_db():
                 db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
             if 'phone' not in columns:
                 db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+            # Allow accounts registered with a phone number only; existing email addresses are preserved.
+            db.execute("ALTER TABLE users ALTER COLUMN email DROP NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
         return
@@ -167,13 +169,26 @@ def init_db():
             attempts INTEGER NOT NULL DEFAULT 0)''')
         db.execute('''CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE COLLATE NOCASE, phone TEXT, password_hash TEXT NOT NULL,
+            email TEXT UNIQUE COLLATE NOCASE, phone TEXT, password_hash TEXT NOT NULL,
             role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)''')
-        columns = {row['name'] for row in db.execute('PRAGMA table_info(users)').fetchall()}
+        columns_info = db.execute('PRAGMA table_info(users)').fetchall()
+        columns = {row['name'] for row in columns_info}
         if 'status' not in columns:
             db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'")
         if 'phone' not in columns:
             db.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+        # Older SQLite databases declared email NOT NULL. Rebuild only that table
+        # inside this transaction, copying every user and preserving IDs/passwords.
+        email_info = next((column for column in columns_info if column['name'] == 'email'), None)
+        if email_info and email_info['notnull']:
+            db.execute('''CREATE TABLE users_migration (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                email TEXT UNIQUE COLLATE NOCASE, phone TEXT, password_hash TEXT NOT NULL,
+                role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)''')
+            db.execute('''INSERT INTO users_migration(id,name,email,phone,password_hash,role,status,created_at)
+                          SELECT id,name,email,phone,password_hash,role,status,created_at FROM users''')
+            db.execute("DROP TABLE users")
+            db.execute("ALTER TABLE users_migration RENAME TO users")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
         db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
         db.execute('''CREATE TABLE IF NOT EXISTS app_state (
@@ -252,15 +267,32 @@ def login_required(view):
 def register():
     data = request.get_json(silent=True) or {}
     name = str(data.get('name', '')).strip()[:100]
-    email = str(data.get('email', '')).strip().lower()[:254]
-    phone = normalize_indian_phone(data.get('phone', ''))
+    email = str(data.get('email', '')).strip().lower()[:254] or None
+    raw_phone = str(data.get('phone', '')).strip()
+    phone = normalize_indian_phone(raw_phone) if raw_phone else None
+    registration_method = str(data.get('registration_method', '')).strip().lower()
     password = data.get('password', '')
     role = str(data.get('role', 'Homeowner')).strip().title()
     allowed_roles = {'Homeowner', 'Engineer', 'Contractor', 'Worker', 'Supplier'}
-    if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
-        return jsonify(error='Enter your name and a valid email address.'), 400
-    if not phone:
-        return jsonify(error='Enter a valid 10-digit Indian mobile number.'), 400
+    valid_email = bool(email and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email))
+    if not name:
+        return jsonify(error='Enter your full name.'), 400
+    if registration_method == 'email':
+        if not valid_email:
+            return jsonify(error='Enter a valid email address.'), 400
+        phone = None
+    elif registration_method == 'mobile':
+        if not phone:
+            return jsonify(error='Enter a valid 10-digit Indian mobile number.'), 400
+        email = None
+    else:
+        # Backward compatibility for existing clients that submit both fields.
+        if not valid_email and not phone:
+            return jsonify(error='Register using either a valid email address or an Indian mobile number.'), 400
+        if email and not valid_email:
+            return jsonify(error='Enter a valid email address.'), 400
+        if raw_phone and not phone:
+            return jsonify(error='Enter a valid 10-digit Indian mobile number.'), 400
     if not isinstance(password, str) or len(password) < 10:
         return jsonify(error='Password must be at least 10 characters long.'), 400
     if role not in allowed_roles:
@@ -299,8 +331,10 @@ def login():
             db.execute('DELETE FROM auth_attempts WHERE email_key=?', (email_key,))
         if phone:
             row = db.execute('SELECT * FROM users WHERE phone=?', (phone,)).fetchone()
-        else:
+        elif re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
             row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
+        else:
+            row = None
     if not row or not isinstance(password, str) or not check_password_hash(row['password_hash'], password):
         with connect_db() as db:
             db.execute('''INSERT INTO auth_attempts(email_key, window_started, attempts) VALUES(?,?,1)
