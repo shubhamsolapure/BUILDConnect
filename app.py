@@ -598,7 +598,7 @@ def create_workspace_record(organization_id):
     record_type = str(data.get('record_type', '')).strip().lower()
     title = str(data.get('title', '')).strip()
     payload = data.get('payload', {})
-    if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer'}:
+    if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer', 'procurement'}:
         return jsonify(error='Unsupported record_type.'), 400
     title = title.strip()
     if not title or len(title) > 200 or not isinstance(payload, dict):
