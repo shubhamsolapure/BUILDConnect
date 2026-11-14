@@ -323,6 +323,57 @@ class SecurityRegressionTests(unittest.TestCase):
         response = self.client.delete(f"/api/organizations/{organization_id}/members/{target_id}")
         self.assertEqual(response.status_code, 403, response.get_json())
 
+
+    def test_worker_cannot_use_organization_workspace_even_if_added_as_editor(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("worker-portal@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            worker_id = db.execute("SELECT id FROM users WHERE email=?", ("worker-portal@example.test",)).fetchone()["id"]
+            db.execute("""INSERT INTO organization_members(organization_id,user_id,role,status,created_at)
+                          VALUES(?,?,?,?,?)""",
+                       (organization_id, worker_id, "editor", "active", buildconnect.now()))
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("worker-portal@example.test").status_code, 200)
+        self.assertEqual(self.client.get("/api/organizations").status_code, 403)
+        self.assertEqual(self.client.get(f"/api/organizations/{organization_id}/records").status_code, 403)
+        self.assertEqual(self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Should be blocked", "payload": {}},
+        ).status_code, 403)
+        self.assertEqual(self.client.get("/api/worker/projects").status_code, 200)
+        self.assertEqual(self.client.get("/api/worker/applications").status_code, 200)
+
+    def test_workspace_owner_can_update_worker_application_status(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Hiring project",
+                  "payload": {"open_for_workers": True, "status": "Planning"}},
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        record_id = created.get_json()["id"]
+        worker_id = self.create_user("applicant@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            db.execute("""INSERT INTO project_applications
+                          (organization_id,record_id,worker_id,message,status,created_at)
+                          VALUES(?,?,?,?,?,?)""",
+                       (organization_id, record_id, worker_id, "Available next week", "pending", buildconnect.now()))
+            application_id = db.execute(
+                "SELECT id FROM project_applications WHERE record_id=? AND worker_id=?", (record_id, worker_id)
+            ).fetchone()["id"]
+        response = self.client.put(
+            f"/api/organizations/{organization_id}/applications/{application_id}",
+            json={"status": "accepted"},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["item"]["status"], "accepted")
+        self.assertEqual(self.client.put(
+            f"/api/organizations/{organization_id}/applications/{application_id}",
+            json={"status": "not-a-status"},
+        ).status_code, 400)
+
     def test_admin_cannot_create_records_for_nonexistent_organization(self):
         self.assertEqual(self.login("admin@example.test").status_code, 200)
         response = self.client.post(

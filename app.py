@@ -358,9 +358,19 @@ def can_manage_workspace(role):
     return role in {'org_owner', 'org_admin'}
 
 
+def workspace_account_error():
+    """Workers use the application portal, not organization management screens/APIs."""
+    if g.current_user['role'] == 'Worker':
+        return jsonify(error='Worker accounts can browse projects and apply for work in the Worker Portal; organization workspace access is not available.'), 403
+    return None
+
+
 @app.get('/api/organizations')
 @login_required
 def list_organizations():
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         rows = db.execute('''SELECT o.id, o.name, o.created_at, m.role AS membership_role
                              FROM organizations o JOIN organization_members m ON m.organization_id=o.id
@@ -372,6 +382,9 @@ def list_organizations():
 @app.post('/api/organizations')
 @login_required
 def create_organization():
+    guard = workspace_account_error()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     name = str(data.get('name', '')).strip()
     if not name or len(name) > 120:
@@ -390,6 +403,9 @@ def create_organization():
 @app.get('/api/organizations/<int:organization_id>/members')
 @login_required
 def list_organization_members(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
@@ -403,6 +419,9 @@ def list_organization_members(organization_id):
 @app.post('/api/organizations/<int:organization_id>/members')
 @login_required
 def add_organization_member(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()[:254]
     role = str(data.get('role', 'member')).strip().lower()
@@ -438,6 +457,9 @@ def add_organization_member(organization_id):
 @app.get('/api/organizations/<int:organization_id>/records')
 @login_required
 def list_workspace_records(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
@@ -519,6 +541,9 @@ def list_my_worker_applications():
 @app.get('/api/organizations/<int:organization_id>/applications')
 @login_required
 def list_workspace_applications(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
@@ -534,9 +559,41 @@ def list_workspace_applications(organization_id):
     return jsonify(items=[dict(row) for row in rows])
 
 
+@app.put('/api/organizations/<int:organization_id>/applications/<int:application_id>')
+@login_required
+def update_workspace_application(organization_id, application_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
+    data = request.get_json(silent=True)
+    status = str((data or {}).get('status', '')).strip().lower() if isinstance(data, dict) else ''
+    if status not in {'pending', 'accepted', 'rejected'}:
+        return jsonify(error='Application status must be pending, accepted, or rejected.'), 400
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='You cannot manage project applications in this workspace.'), 403
+        cur = db.execute(
+            'UPDATE project_applications SET status=? WHERE id=? AND organization_id=?',
+            (status, application_id, organization_id)
+        )
+        if cur.rowcount != 1:
+            return jsonify(error='Project application not found in this workspace.'), 404
+        row = db.execute(
+            'SELECT id, record_id, worker_id, status FROM project_applications WHERE id=? AND organization_id=?',
+            (application_id, organization_id)
+        ).fetchone()
+    return jsonify(ok=True, item=dict(row))
+
+
 @app.post('/api/organizations/<int:organization_id>/records')
 @login_required
 def create_workspace_record(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     record_type = str(data.get('record_type', '')).strip().lower()
     title = str(data.get('title', '')).strip()
@@ -573,6 +630,9 @@ def workspace_record_json(row):
 @app.put('/api/organizations/<int:organization_id>/records/<int:record_id>')
 @login_required
 def update_workspace_record(organization_id, record_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error='Expected a JSON object.'), 400
@@ -602,6 +662,9 @@ def update_workspace_record(organization_id, record_id):
 @app.delete('/api/organizations/<int:organization_id>/records/<int:record_id>')
 @login_required
 def delete_workspace_record(organization_id, record_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership:
@@ -618,6 +681,9 @@ def delete_workspace_record(organization_id, record_id):
 @app.delete('/api/organizations/<int:organization_id>/members/<int:user_id>')
 @login_required
 def remove_organization_member(organization_id, user_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
         if not membership or not can_manage_workspace(membership['role']):
