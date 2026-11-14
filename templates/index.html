@@ -71,6 +71,56 @@
         .dark ::-webkit-scrollbar-thumb {
             background: rgba(255,255,255,0.2);
         }
+    
+        /* BUILDConnect UI refresh: responsive, accessible and consistent */
+        :root { color-scheme: light; --bc-ink:#142b45; --bc-muted:#64748b; --bc-line:#e2e8f0; --bc-brand:#0f766e; --bc-brand-dark:#115e59; --bc-surface:#ffffff; }
+        html { scroll-behavior:smooth; }
+        body { background:#f5f8fc; color:#172b43; -webkit-font-smoothing:antialiased; }
+        button, input, select, textarea { font:inherit; }
+        button, [role="button"], a { -webkit-tap-highlight-color:transparent; }
+        button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline:3px solid #5eead4; outline-offset:3px; }
+        ::selection { background:#99f6e4; color:#134e4a; }
+        #root { min-height:100vh; }
+        #root h1, #root h2, #root h3 { letter-spacing:-.025em; }
+        #root h1 { line-height:1.12; }
+        #root input:not([type=checkbox]):not([type=radio]):not([type=range]), #root select, #root textarea { max-width:100%; border-color:#cbd5e1; border-radius:10px; transition:border-color .15s,box-shadow .15s; }
+        #root input:focus, #root select:focus, #root textarea:focus { border-color:#0f766e; box-shadow:0 0 0 3px rgba(13,148,136,.12); outline:none; }
+        #root button { transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s; }
+        #root button:active { transform:translateY(1px); }
+        #root button:disabled { cursor:not-allowed; opacity:.55; }
+        #root img { max-width:100%; }
+        #root .rounded-xl, #root .rounded-2xl, #root .rounded-3xl { background-clip:padding-box; }
+        #root .shadow, #root .shadow-md, #root .shadow-lg, #root .shadow-xl { box-shadow:0 8px 28px rgba(15,23,42,.06); }
+        #root .border { border-color:#e2e8f0; }
+        #root .bg-white { background-color:#fff; }
+        #root .text-slate-500, #root .text-gray-500 { color:#64748b; }
+        #root .text-emerald-600 { color:#0f766e; }
+        #root .bg-emerald-600 { background-color:#0f766e; }
+        #root .bg-emerald-600:hover { background-color:#115e59; }
+        #root .text-navy-900 { color:#102a43; }
+        #root .bg-navy-900 { background-color:#102a43; }
+        #root a { text-underline-offset:3px; }
+        #root table { width:100%; border-collapse:separate; border-spacing:0; }
+        #root th { color:#475569; font-weight:600; background:#f8fafc; }
+        #root th, #root td { padding:.75rem .9rem; border-bottom:1px solid #e2e8f0; text-align:left; }
+        #root .overflow-x-auto { max-width:100%; }
+        @media (max-width:768px) {
+          body { font-size:14px; }
+          #root { overflow-wrap:anywhere; }
+          #root h1 { font-size:clamp(1.7rem,7vw,2.4rem); }
+          #root h2 { font-size:clamp(1.25rem,5vw,1.75rem); }
+          #root .p-8 { padding:1.15rem; }
+          #root .p-6 { padding:1rem; }
+          #root .gap-8 { gap:1.25rem; }
+          #root .gap-6 { gap:1rem; }
+          #root table { min-width:560px; }
+          #root input, #root select, #root textarea { font-size:16px; }
+        }
+        @media (prefers-reduced-motion:reduce) {
+          html { scroll-behavior:auto; }
+          *, *::before, *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
