@@ -182,6 +182,7 @@
             const [authName, setAuthName] = useState('');
             const [authEmail, setAuthEmail] = useState('');
             const [authPhone, setAuthPhone] = useState('');
+            const [authRegisterMethod, setAuthRegisterMethod] = useState('email');
             const [authPassword, setAuthPassword] = useState('');
             const [authRole, setAuthRole] = useState('Homeowner');
             const [authError, setAuthError] = useState('');
@@ -203,7 +204,14 @@
                 setAuthLoading(true);
                 const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
                 const payload = authMode === 'register'
-                    ? {name: authName, email: authEmail, phone: authPhone, password: authPassword, role: authRole}
+                    ? {
+                        name: authName,
+                        email: authRegisterMethod === 'email' ? authEmail : '',
+                        phone: authRegisterMethod === 'mobile' ? authPhone : '',
+                        registration_method: authRegisterMethod,
+                        password: authPassword,
+                        role: authRole
+                    }
                     : {identifier: authEmail, password: authPassword};
                 try {
                     const response = await fetch(endpoint, {
@@ -694,13 +702,30 @@
                                     </select>
                                 </label>
                             </>}
-                            <label className="block text-sm font-medium text-slate-700">{authMode === 'login' ? 'Email or mobile number' : 'Email'}
-                                <input type={authMode === 'register' ? 'email' : 'text'} required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder={authMode === 'login' ? 'name@example.com or 9876543210' : 'name@example.com'} className="mt-1 w-full rounded-lg border p-3" autoComplete={authMode === 'register' ? 'email' : 'username'} />
-                            </label>
-                            {authMode === 'register' && <label className="block text-sm font-medium text-slate-700">Mobile number
-                                <input type="tel" required inputMode="tel" pattern="[+]?[0-9 ()-]{10,16}" value={authPhone} onChange={e => setAuthPhone(e.target.value)} placeholder="9876543210" className="mt-1 w-full rounded-lg border p-3" autoComplete="tel" />
-                                <span className="mt-1 block text-xs text-slate-500">Indian mobile number; include +91 if you prefer.</span>
-                            </label>}
+                            {authMode === 'register' && <>
+                                <div>
+                                    <span className="block text-sm font-medium text-slate-700">Register using</span>
+                                    <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+                                        <button type="button" onClick={() => {setAuthRegisterMethod('email'); setAuthEmail(''); setAuthPhone(''); setAuthError('');}} aria-pressed={authRegisterMethod === 'email'} className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${authRegisterMethod === 'email' ? 'bg-white text-emerald-700 shadow' : 'text-slate-600 hover:text-slate-900'}`}>Email address</button>
+                                        <button type="button" onClick={() => {setAuthRegisterMethod('mobile'); setAuthEmail(''); setAuthPhone(''); setAuthError('');}} aria-pressed={authRegisterMethod === 'mobile'} className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${authRegisterMethod === 'mobile' ? 'bg-white text-emerald-700 shadow' : 'text-slate-600 hover:text-slate-900'}`}>Mobile number</button>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-500">Choose one. You can use the same method to log in later.</p>
+                                </div>
+                            </>}
+                            {authMode === 'login' ? (
+                                <label className="block text-sm font-medium text-slate-700">Email or mobile number
+                                    <input type="text" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="name@example.com or 9876543210" className="mt-1 w-full rounded-lg border p-3" autoComplete="username" />
+                                </label>
+                            ) : authRegisterMethod === 'email' ? (
+                                <label className="block text-sm font-medium text-slate-700">Email address
+                                    <input type="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="name@example.com" className="mt-1 w-full rounded-lg border p-3" autoComplete="email" />
+                                </label>
+                            ) : (
+                                <label className="block text-sm font-medium text-slate-700">Mobile number
+                                    <input type="tel" required inputMode="tel" pattern="[+]?[0-9 ()-]{10,16}" value={authPhone} onChange={e => setAuthPhone(e.target.value)} placeholder="9876543210" className="mt-1 w-full rounded-lg border p-3" autoComplete="tel" />
+                                    <span className="mt-1 block text-xs text-slate-500">Indian mobile number; include +91 if you prefer.</span>
+                                </label>
+                            )}
                             <label className="block text-sm font-medium text-slate-700">Password
                                 <input type="password" required minLength={authMode === 'register' ? 10 : 1} value={authPassword} onChange={e => setAuthPassword(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} />
                                 {authMode === 'register' && <span className="mt-1 block text-xs text-slate-500">Use at least 10 characters.</span>}
@@ -710,7 +735,7 @@
                             </button>
                             <p className="text-center text-sm text-slate-600">
                                 {authMode === 'login' ? "Don't have an account? " : 'Already registered? '}
-                                <button type="button" onClick={() => {setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthError('');}} className="font-semibold text-emerald-700 underline">
+                                <button type="button" onClick={() => {setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthEmail(''); setAuthPhone(''); setAuthError(''); setAuthNotice('');}} className="font-semibold text-emerald-700 underline">
                                     {authMode === 'login' ? 'Create account' : 'Log in'}
                                 </button>
                             </p>
