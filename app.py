@@ -236,7 +236,7 @@ def login_required(view):
         if not user_id:
             return jsonify(error='Authentication required. Please log in.'), 401
         with connect_db() as db:
-            user = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
+            user = db.execute('SELECT id,name,email,phone,role,status FROM users WHERE id=?', (user_id,)).fetchone()
         if not user:
             session.clear()
             return jsonify(error='Session expired. Please log in again.'), 401
@@ -325,7 +325,7 @@ def who_am_i():
     if not user_id:
         return jsonify(user=None), 200
     with connect_db() as db:
-        row = db.execute('SELECT id,name,email,role,status FROM users WHERE id=?', (user_id,)).fetchone()
+        row = db.execute('SELECT id,name,email,phone,role,status FROM users WHERE id=?', (user_id,)).fetchone()
     if not row:
         session.clear()
         return jsonify(user=None), 200
