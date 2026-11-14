@@ -391,6 +391,7 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(item["payload"]["quantity"], 100)
 
     def test_worker_cannot_create_procurement_request(self):
+        self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
         self.create_user("procurement-worker@example.test", "Worker", "approved")
         self.client.post("/api/auth/logout")
