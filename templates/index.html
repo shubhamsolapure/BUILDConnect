@@ -735,7 +735,7 @@
                             </button>
                             <p className="text-center text-sm text-slate-600">
                                 {authMode === 'login' ? "Don't have an account? " : 'Already registered? '}
-                                <button type="button" onClick={() => {setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthError('');}} className="font-semibold text-emerald-700 underline">
+                                <button type="button" onClick={() => {setAuthMode(authMode === 'login' ? 'register' : 'login'); setAuthEmail(''); setAuthPhone(''); setAuthError(''); setAuthNotice('');}} className="font-semibold text-emerald-700 underline">
                                     {authMode === 'login' ? 'Create account' : 'Log in'}
                                 </button>
                             </p>
