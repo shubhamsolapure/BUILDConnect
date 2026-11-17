@@ -285,6 +285,7 @@
             // separately from the legacy Admin-only shared demo state below.
             const [organizations, setOrganizations] = useState([]);
             const [showOrganizationWorkspace, setShowOrganizationWorkspace] = useState(false);
+            const [workspaceTab, setWorkspaceTab] = useState('projects');
             const [selectedOrganizationId, setSelectedOrganizationId] = useState('');
             const [workspaceRecords, setWorkspaceRecords] = useState([]);
             const [workspaceLoading, setWorkspaceLoading] = useState(false);
@@ -879,130 +880,110 @@
                             </div>
                             {workspaceError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workspaceError}</p>}
                             {workspaceNotice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{workspaceNotice}</p>}
-                            <div className="mt-4 grid gap-5 lg:grid-cols-2">
-                                <div className="space-y-3">
-                                    <label className="block text-sm font-semibold">Select workspace
-                                        <select value={selectedOrganizationId} onChange={e => setSelectedOrganizationId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" disabled={!organizations.length}>
-                                            {!organizations.length && <option value="">No workspaces yet</option>}
-                                            {organizations.map(org => <option key={org.id} value={String(org.id)}>{org.name} · {org.membership_role || org.role || 'member'}</option>)}
-                                        </select>
+                            <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                                <label className="block text-sm font-semibold">Workspace
+                                    <select value={selectedOrganizationId} onChange={e => setSelectedOrganizationId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" disabled={!organizations.length}>
+                                        {!organizations.length && <option value="">No workspaces yet</option>}
+                                        {organizations.map(org => <option key={org.id} value={String(org.id)}>{org.name} · {org.membership_role || org.role || 'member'}</option>)}
+                                    </select>
+                                </label>
+                                <form onSubmit={createOrganization} className="flex items-end gap-2">
+                                    <label className="min-w-0 flex-1 text-sm font-semibold sm:w-56">Create workspace
+                                        <input required maxLength="120" value={newOrganizationName} onChange={e => setNewOrganizationName(e.target.value)} placeholder="Organization name" className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm font-normal dark:border-slate-700 dark:bg-slate-950" />
                                     </label>
-                                    <form onSubmit={createOrganization} className="flex flex-col gap-2 sm:flex-row">
-                                        <input required maxLength="120" value={newOrganizationName} onChange={e => setNewOrganizationName(e.target.value)} placeholder="New organization name" className="min-w-0 flex-1 rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
-                                        <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700">Create workspace</button>
-                                    </form>
-                                    <p className="text-xs text-slate-500">You become the owner of a workspace you create. Add approved users through workspace member management.</p>
-                                </div>
+                                    <button type="submit" className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700">Create</button>
+                                </form>
+                            </div>
+                            <p className="mt-2 text-xs text-slate-500">Projects and materials are saved to the selected workspace. Access depends on your role.</p>
+
+                            <div className="mt-5 grid grid-cols-3 gap-2">
+                                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="text-xs text-slate-500">Projects</p><p className="mt-1 text-xl font-bold">{workspaceRecords.filter(record => record.record_type === 'project').length}</p></div>
+                                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="text-xs text-slate-500">Members</p><p className="mt-1 text-xl font-bold">{workspaceMembers.length}</p></div>
+                                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="text-xs text-slate-500">Material requests</p><p className="mt-1 text-xl font-bold">{workspaceRecords.filter(record => record.record_type === 'procurement').length}</p></div>
+                            </div>
+
+                            <div className="mt-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-700" role="tablist" aria-label="Workspace sections">
+                                {[
+                                    {id:'projects', label:'Projects'},
+                                    {id:'members', label:'Members'},
+                                    {id:'materials', label:'Materials'}
+                                ].map(tab => <button key={tab.id} type="button" role="tab" aria-selected={workspaceTab === tab.id} onClick={() => setWorkspaceTab(tab.id)} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${workspaceTab === tab.id ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{tab.label}</button>)}
+                            </div>
+
+                            {workspaceTab === 'projects' && <div className="space-y-4 pt-1">
+                                {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <form onSubmit={createWorkspaceProject} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2">
+                                    <h3 className="font-semibold sm:col-span-2">Add a project</h3>
+                                    <label className="block text-sm">Project name
+                                        <input required maxLength="200" value={newProjectTitle} onChange={e => setNewProjectTitle(e.target.value)} placeholder="e.g. Home renovation" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="block text-sm">Location (optional)
+                                        <input maxLength="200" value={newProjectLocation} onChange={e => setNewProjectLocation(e.target.value)} placeholder="City or site area" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="block text-sm">Status
+                                        <select value={newProjectStatus} onChange={e => setNewProjectStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"><option>Planning</option><option>In Progress</option><option>On Hold</option><option>Completed</option></select>
+                                    </label>
+                                    <label className="block text-sm">Worker trade needed
+                                        <select value={newProjectTrade} onChange={e => setNewProjectTrade(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"><option>Any trade</option><option>Masonry</option><option>Carpentry</option><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Bar Bending</option><option>General labour</option></select>
+                                    </label>
+                                    <label className="block text-sm">Pay / wage (optional)
+                                        <input maxLength="100" value={newProjectPay} onChange={e => setNewProjectPay(e.target.value)} placeholder="e.g. ₹850 per day" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="block text-sm sm:col-span-2">Work details (optional)
+                                        <textarea maxLength="1000" value={newProjectDescription} onChange={e => setNewProjectDescription(e.target.value)} placeholder="Briefly describe the work" rows="2" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={newProjectOpenForWorkers} onChange={e => setNewProjectOpenForWorkers(e.target.checked)} className="mt-1" /><span><strong>Accept worker applications</strong><span className="block text-xs text-slate-500">Workers can view limited details and apply when enabled.</span></span></label>
+                                    <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2">Save project</button>
+                                </form>}
                                 <div>
-                                    <form onSubmit={createWorkspaceProject} className="space-y-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/70">
-                                        <h3 className="font-semibold">Add project to workspace</h3>
-                                        <label className="block text-sm">Project name
-                                            <input required maxLength="200" value={newProjectTitle} onChange={e => setNewProjectTitle(e.target.value)} placeholder="e.g. Residential site phase 1" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
-                                        </label>
-                                        <label className="block text-sm">Location (optional)
-                                            <input maxLength="200" value={newProjectLocation} onChange={e => setNewProjectLocation(e.target.value)} placeholder="City or site area" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
-                                        </label>
-                                        <label className="block text-sm">Status
-                                            <select value={newProjectStatus} onChange={e => setNewProjectStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950">
-                                                <option>Planning</option><option>In Progress</option><option>On Hold</option><option>Completed</option>
-                                            </select>
-                                        </label>
-                                        <label className="block text-sm">Worker trade needed
-                                            <select value={newProjectTrade} onChange={e => setNewProjectTrade(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950"><option>Any trade</option><option>Masonry</option><option>Carpentry</option><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Bar Bending</option><option>General labour</option></select>
-                                        </label>
-                                        <label className="block text-sm">Pay / wage (optional)
-                                            <input maxLength="100" value={newProjectPay} onChange={e => setNewProjectPay(e.target.value)} placeholder="e.g. ₹850 per day" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950" />
-                                        </label>
-                                        <label className="block text-sm">Work details (optional)
-                                            <textarea maxLength="1000" value={newProjectDescription} onChange={e => setNewProjectDescription(e.target.value)} placeholder="Describe the work" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:bg-slate-950" />
-                                        </label>
-                                        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={newProjectOpenForWorkers} onChange={e => setNewProjectOpenForWorkers(e.target.checked)} className="mt-1" /><span><strong>Accept worker applications</strong><span className="block text-xs text-slate-500">Workers can see limited details and apply when enabled.</span></span></label>
-                                        <button type="submit" disabled={!selectedOrganizationId || !['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role)} className="w-full rounded-lg bg-navy-900 px-4 py-3 text-sm font-semibold text-white hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50">Save organization project</button>
-                                    </form>
+                                    <div className="mb-3 flex items-center justify-between gap-3"><h3 className="font-semibold">Your projects</h3><span className="text-xs text-slate-500">{workspaceRecords.filter(record => record.record_type === 'project').length} total</span></div>
+                                    {workspaceLoading ? <p className="text-sm text-slate-500">Loading projects…</p> : !selectedOrganizationId ? <p className="rounded-lg border border-dashed p-5 text-sm text-slate-500">Create a workspace to get started.</p> : workspaceRecords.filter(record => record.record_type === 'project').length === 0 ? <p className="rounded-lg border border-dashed p-5 text-sm text-slate-500">No projects yet. Add your first project above.</p> :
+                                        <div className="grid gap-3 md:grid-cols-2">{workspaceRecords.filter(record => record.record_type === 'project').map(record => <article key={record.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                                            <div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">{record.payload?.status || 'Planning'}</span></div>
+                                            {record.payload?.location && <p className="mt-2 text-sm text-slate-500">{record.payload.location}</p>}
+                                            {record.payload?.trade && <p className="mt-1 text-sm text-slate-500">Trade: {record.payload.trade}</p>}
+                                            <p className="mt-2 text-xs text-slate-400">Updated {record.updated_at ? new Date(record.updated_at).toLocaleDateString() : (record.created_at ? new Date(record.created_at).toLocaleDateString() : '')}</p>
+                                            {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <div className="mt-3 flex gap-2"><button type="button" onClick={() => editWorkspaceRecord(record)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>{['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <button type="button" onClick={() => deleteWorkspaceRecord(record)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Delete</button>}</div>}
+                                        </article>)}</div>}
                                 </div>
-                            </div>
-                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-                                <h3 className="font-semibold mb-3">Workspace members</h3>
-                                {organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role && ['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId)).membership_role) && (
-                                    <form onSubmit={addWorkspaceMember} className="grid gap-2 sm:grid-cols-[1fr_150px_auto] mb-4">
-                                        <label className="sr-only" htmlFor="workspace-member-email">Approved member email</label>
-                                        <input id="workspace-member-email" type="email" required maxLength="254" value={memberEmail} onChange={e => setMemberEmail(e.target.value)} placeholder="Approved user's email" className="rounded-lg border p-2.5 dark:bg-slate-800" />
-                                        <select value={memberRole} onChange={e => setMemberRole(e.target.value)} className="rounded-lg border p-2.5 dark:bg-slate-800">
-                                            <option value="member">Member (read-only)</option><option value="editor">Editor (can create/edit projects)</option><option value="org_admin">Workspace admin</option><option value="viewer">Viewer (read-only)</option>
-                                        </select>
-                                        <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Add member</button>
-                                    </form>
-                                )}
-                                {workspaceMembers.length === 0 ? <p className="text-sm text-slate-500">No members found, or membership is still loading.</p> : (
-                                    <div className="space-y-2">
-                                        {workspaceMembers.map(member => <div key={member.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 dark:border-slate-700">
-                                            <div><p className="font-medium">{member.name}</p><p className="text-xs text-slate-500">{member.email} · {member.role} · {member.status}</p></div>
-                                            {['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && member.role !== 'org_owner' && member.status === 'active' && <button type="button" onClick={() => removeWorkspaceMember(member)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Remove</button>}
-                                        </div>)}
-                                    </div>
-                                )}
-                            </div>
-                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-                                <div className="mb-3">
-                                    <h3 className="font-semibold">Material procurement requests</h3>
-                                    <p className="mt-1 text-sm text-slate-500">Record material requirements for your organization and keep quantities, delivery dates, and notes in one place.</p>
-                                </div>
-                                {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <form onSubmit={createProcurementRequest} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 md:grid-cols-2">
-                                    <label className="block text-sm md:col-span-2">Material or item needed
-                                        <input required maxLength="200" value={procurementMaterial} onChange={e => setProcurementMaterial(e.target.value)} placeholder="e.g. OPC cement, TMT bars, sand" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                            </div>}
+
+                            {workspaceTab === 'members' && <div className="space-y-4 pt-1">
+                                <div><h3 className="font-semibold">Workspace members</h3><p className="mt-1 text-sm text-slate-500">Only owners and admins can manage membership.</p></div>
+                                {organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role && ['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId)).membership_role) && <form onSubmit={addWorkspaceMember} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px_auto]">
+                                    <label className="sr-only" htmlFor="workspace-member-email">Approved member email</label><input id="workspace-member-email" type="email" required maxLength="254" value={memberEmail} onChange={e => setMemberEmail(e.target.value)} placeholder="Approved user's email" className="min-w-0 rounded-lg border p-3 text-sm dark:bg-slate-800" />
+                                    <select aria-label="Member role" value={memberRole} onChange={e => setMemberRole(e.target.value)} className="rounded-lg border p-3 text-sm dark:bg-slate-800"><option value="member">Member (read-only)</option><option value="editor">Editor</option><option value="org_admin">Workspace admin</option><option value="viewer">Viewer (read-only)</option></select>
+                                    <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">Add member</button>
+                                </form>}
+                                {workspaceMembers.length === 0 ? <p className="rounded-lg border border-dashed p-5 text-sm text-slate-500">No members found yet, or the list is loading.</p> : <div className="divide-y rounded-xl border dark:divide-slate-700 dark:border-slate-700">{workspaceMembers.map(member => <div key={member.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                                    <div className="min-w-0"><p className="font-medium">{member.name}</p><p className="break-all text-xs text-slate-500">{member.email} · {member.role} · {member.status}</p></div>
+                                    {['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && member.role !== 'org_owner' && member.status === 'active' && <button type="button" onClick={() => removeWorkspaceMember(member)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Remove</button>}
+                                </div>)}</div>}
+                            </div>}
+
+                            {workspaceTab === 'materials' && <div className="space-y-4 pt-1">
+                                <div><h3 className="font-semibold">Material requests</h3><p className="mt-1 text-sm text-slate-500">Keep quantities and delivery details with this workspace.</p></div>
+                                {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <form onSubmit={createProcurementRequest} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2">
+                                    <label className="block text-sm sm:col-span-2">Material or item
+                                        <input required maxLength="200" value={procurementMaterial} onChange={e => setProcurementMaterial(e.target.value)} placeholder="e.g. cement, steel, sand" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
                                     </label>
                                     <label className="block text-sm">Quantity
                                         <input required type="number" min="0.01" step="any" value={procurementQuantity} onChange={e => setProcurementQuantity(e.target.value)} placeholder="e.g. 100" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
                                     </label>
                                     <label className="block text-sm">Unit
-                                        <select value={procurementUnit} onChange={e => setProcurementUnit(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800">
-                                            <option value="bags">Bags</option><option value="kg">Kilograms (kg)</option><option value="tonnes">Tonnes</option><option value="cubic metres">Cubic metres (m³)</option><option value="pieces">Pieces</option><option value="loads">Loads</option><option value="litres">Litres</option><option value="other">Other</option>
-                                        </select>
+                                        <select value={procurementUnit} onChange={e => setProcurementUnit(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800"><option value="bags">Bags</option><option value="kg">Kilograms (kg)</option><option value="tonnes">Tonnes</option><option value="cubic metres">Cubic metres (m³)</option><option value="pieces">Pieces</option><option value="loads">Loads</option><option value="litres">Litres</option><option value="other">Other</option></select>
                                     </label>
                                     <label className="block text-sm">Needed by (optional)
                                         <input type="date" value={procurementNeededBy} onChange={e => setProcurementNeededBy(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
                                     </label>
-                                    <label className="block text-sm">Delivery / specification notes (optional)
-                                        <input maxLength="1000" value={procurementNotes} onChange={e => setProcurementNotes(e.target.value)} placeholder="Grade, size, delivery location…" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                    <label className="block text-sm">Notes (optional)
+                                        <input maxLength="1000" value={procurementNotes} onChange={e => setProcurementNotes(e.target.value)} placeholder="Grade, size, delivery location" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
                                     </label>
-                                    <button type="submit" disabled={procurementSubmitting || !selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 md:col-span-2">{procurementSubmitting ? 'Saving request…' : 'Save material request'}</button>
+                                    <button type="submit" disabled={procurementSubmitting || !selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{procurementSubmitting ? 'Saving…' : 'Save material request'}</button>
                                 </form>}
-                                <div className="mt-4 grid gap-3 md:grid-cols-2">
-                                    {workspaceRecords.filter(record => record.record_type === 'procurement').map(record => <article key={record.id} className="rounded-xl border border-emerald-100 p-4 dark:border-emerald-900">
-                                        <div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">{record.payload?.status || 'Request drafted'}</span></div>
-                                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Quantity: {record.payload?.quantity} {record.payload?.unit}</p>
-                                        {record.payload?.needed_by && <p className="mt-1 text-sm text-slate-500">Needed by: {record.payload.needed_by}</p>}
-                                        {record.payload?.notes && <p className="mt-2 text-sm text-slate-500">{record.payload.notes}</p>}
-                                        <p className="mt-2 text-xs text-slate-400">Saved {record.created_at ? new Date(record.created_at).toLocaleString() : ''}</p>
-                                    </article>)}
-                                    {workspaceRecords.filter(record => record.record_type === 'procurement').length === 0 && <p className="text-sm text-slate-500 md:col-span-2">No material requests yet. Create one above to keep procurement requirements with this organization.</p>}
+                                <div className="grid gap-3 md:grid-cols-2">{workspaceRecords.filter(record => record.record_type === 'procurement').map(record => <article key={record.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700"><div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">{record.payload?.status || 'Draft'}</span></div><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Quantity: {record.payload?.quantity} {record.payload?.unit}</p>{record.payload?.needed_by && <p className="mt-1 text-sm text-slate-500">Needed by: {record.payload.needed_by}</p>}{record.payload?.notes && <p className="mt-2 text-sm text-slate-500">{record.payload.notes}</p>}</article>)}
+                                    {workspaceRecords.filter(record => record.record_type === 'procurement').length === 0 && <p className="rounded-lg border border-dashed p-5 text-sm text-slate-500 md:col-span-2">No material requests yet.</p>}
                                 </div>
-                            </div>
-                            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-                                <div className="mb-3 flex items-center justify-between gap-3">
-                                    <h3 className="font-semibold">Workspace records</h3>
-                                    <span className="text-xs text-slate-500">{workspaceRecords.length} record(s)</span>
-                                </div>
-                                {workspaceLoading ? <p className="text-sm text-slate-500">Loading records…</p> :
-                                    !selectedOrganizationId ? <p className="text-sm text-slate-500">Create a workspace to begin.</p> :
-                                    workspaceRecords.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-5 text-sm text-slate-500 dark:border-slate-700">No organization records yet. Add a project above to test workspace persistence.</p> :
-                                    <div className="grid gap-3 md:grid-cols-2">
-                                        {workspaceRecords.map(record => <article key={record.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
-                                            <div className="flex items-start justify-between gap-3">
-                                                <h4 className="font-semibold">{record.title}</h4>
-                                                <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">{record.record_type}</span>
-                                            </div>
-                                            {record.payload?.location && <p className="mt-2 text-sm text-slate-500">Location: {record.payload.location}</p>}
-                                            {record.payload?.status && <p className="mt-1 text-sm text-slate-500">Status: {record.payload.status}</p>}
-                                            <p className="mt-2 text-xs text-slate-400">Updated {record.updated_at ? new Date(record.updated_at).toLocaleString() : (record.created_at ? new Date(record.created_at).toLocaleString() : '')}</p>
-                                            {record.record_type === 'project' && ['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <div className="mt-3 flex gap-2">
-                                                <button type="button" onClick={() => editWorkspaceRecord(record)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>
-                                                {['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <button type="button" onClick={() => deleteWorkspaceRecord(record)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Delete</button>}
-                                            </div>}
-                                        </article>)}
-                                    </div>
-                                }
-                            </div>
+                            </div>}
                         </div>}
                     </section>
 
