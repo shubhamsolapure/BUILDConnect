@@ -576,6 +576,34 @@ def list_worker_profiles():
     return jsonify(items=items)
 
 
+@app.get('/api/worker/my-profile')
+@login_required
+def get_my_worker_profile():
+    """Return the signed-in worker's profile without exposing other workers' records."""
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Only Worker accounts can view their own worker profile.'), 403
+    with connect_db() as db:
+        user = db.execute('SELECT phone FROM users WHERE id=?', (g.current_user['id'],)).fetchone()
+        account_phone = normalize_indian_phone(user['phone']) if user and user['phone'] else None
+        row = db.execute(
+            '''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
+                      availability,notify_channel,notify_consent,created_at
+               FROM worker_profiles
+               WHERE created_by=? OR (? IS NOT NULL AND phone=?)
+               ORDER BY CASE WHEN created_by=? THEN 0 ELSE 1 END, id DESC
+               LIMIT 1''',
+            (g.current_user['id'], account_phone, account_phone, g.current_user['id'])
+        ).fetchone()
+    if not row:
+        return jsonify(item=None), 200
+    item = worker_profile_json(row)
+    item['id'] = 'profile-' + str(item['id'])
+    item['teamSize'] = item.pop('team_size')
+    item['notifyChannel'] = item.pop('notify_channel')
+    item['notifyConsent'] = bool(item.pop('notify_consent'))
+    return jsonify(item=item)
+
+
 @app.post('/api/worker-profiles')
 @login_required
 def create_worker_profile():
