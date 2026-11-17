@@ -1021,8 +1021,21 @@ def create_work_offer():
         saved = db.execute('SELECT payload FROM app_state WHERE id=1').fetchone()
     saved_workers = json.loads(saved['payload']).get('workers', []) if saved else []
     worker = next((w for w in saved_workers if str(w.get('id', '')) == worker_id), None)
+    if not isinstance(worker, dict) and worker_id.startswith('profile-'):
+        try:
+            profile_id = int(worker_id.removeprefix('profile-'))
+        except ValueError:
+            profile_id = 0
+        if profile_id:
+            with connect_db() as db:
+                profile = db.execute('''SELECT name,phone,notify_channel,notify_consent
+                                        FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
+            if profile:
+                worker = {'id': worker_id, 'name': profile['name'], 'phone': profile['phone'],
+                          'notifyChannel': profile['notify_channel'],
+                          'notifyConsent': bool(profile['notify_consent'])}
     if not isinstance(worker, dict):
-        return jsonify(error='Worker profile was not found in saved state. Refresh and try again.'), 404
+        return jsonify(error='Worker profile was not found. Refresh and try again.'), 404
     name = str(worker.get('name', '')).strip()[:120]
     channel = str(worker.get('notifyChannel', 'sms')).strip().lower()
     job_title = str(offer.get('jobTitle', '')).strip()[:120]
