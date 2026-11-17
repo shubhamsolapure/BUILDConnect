@@ -309,6 +309,7 @@
             const [procurementNotes, setProcurementNotes] = useState('');
             const [procurementSubmitting, setProcurementSubmitting] = useState(false);
             const [workerProjects, setWorkerProjects] = useState([]);
+            const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
             const [workerApplications, setWorkerApplications] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
             const [workerProjectsError, setWorkerProjectsError] = useState('');
@@ -335,12 +336,14 @@
             const loadWorkerProjects = async () => {
                 setWorkerProjectsLoading(true); setWorkerProjectsError('');
                 try {
-                    const [pr, ar] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications')]);
-                    const pd = await pr.json(), ad = await ar.json();
+                    const [pr, ar, wr] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications'), fetch('/api/worker/my-profile')]);
+                    const pd = await pr.json(), ad = await ar.json(), wd = await wr.json();
                     if (!pr.ok) throw new Error(pd.error || 'Could not load available projects.');
                     if (!ar.ok) throw new Error(ad.error || 'Could not load your applications.');
+                    if (!wr.ok) throw new Error(wd.error || 'Could not load your worker profile.');
                     setWorkerProjects(Array.isArray(pd.items) ? pd.items : []);
                     setWorkerApplications(Array.isArray(ad.items) ? ad.items : []);
+                    setWorkerOwnProfile(wd.item || null);
                 } catch (e) { setWorkerProjectsError(e.message || 'Could not load available projects.'); }
                 finally { setWorkerProjectsLoading(false); }
             };
@@ -753,6 +756,26 @@
                         <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><button onClick={handleLogout} className="rounded-lg bg-navy-700 px-3 py-2 text-sm">Log out</button></div>
                     </div></header>
                     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+                        <section className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm dark:border-sky-900 dark:bg-slate-900">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div><h2 className="text-xl font-bold">My Worker Profile</h2><p className="mt-1 text-sm text-slate-500">Your saved profile is linked to this account, so you do not need to register it again.</p></div>
+                                <button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">Refresh profile</button>
+                            </div>
+                            {workerOwnProfile ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                <div><p className="text-xs text-slate-500">Name</p><p className="font-semibold">{workerOwnProfile.name}</p></div>
+                                <div><p className="text-xs text-slate-500">Mobile</p><p className="font-semibold">{workerOwnProfile.phone}</p></div>
+                                <div><p className="text-xs text-slate-500">Trade</p><p className="font-semibold">{workerOwnProfile.trade}</p></div>
+                                <div><p className="text-xs text-slate-500">City</p><p className="font-semibold">{workerOwnProfile.city}</p></div>
+                                <div><p className="text-xs text-slate-500">Experience</p><p className="font-semibold">{workerOwnProfile.exp} years</p></div>
+                                <div><p className="text-xs text-slate-500">Expected daily wage</p><p className="font-semibold">₹{Number(workerOwnProfile.wage || 0).toLocaleString('en-IN')}</p></div>
+                                <div><p className="text-xs text-slate-500">Availability</p><p className="font-semibold">{workerOwnProfile.availability}</p></div>
+                                <div><p className="text-xs text-slate-500">Team size</p><p className="font-semibold">{workerOwnProfile.teamSize}</p></div>
+                                <div className="sm:col-span-2 lg:col-span-3"><p className="text-xs text-slate-500">Skills</p><p className="font-semibold">{(workerOwnProfile.skills || []).join(', ') || 'Not specified'}</p></div>
+                            </div> : <div className="mt-4 rounded-xl border border-dashed p-4">
+                                <p className="font-semibold">No worker profile is linked to this account yet.</p>
+                                <p className="mt-1 text-sm text-slate-500">If you already registered a profile, sign in with the same mobile number used on that profile and refresh. Your account and worker profile should not need to be registered twice.</p>
+                            </div>}
+                        </section>
                         <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900">
                             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">Projects accepting workers</h2><p className="mt-1 text-sm text-slate-500">Only projects explicitly published for worker applications are shown.</p></div><button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Refresh</button></div>
                             {workerProjectsError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workerProjectsError}</p>}
