@@ -69,6 +69,32 @@ class WorkerProfileTests(unittest.TestCase):
         self.assertEqual(len(listed.get_json()["items"]), 1)
         self.assertEqual(listed.get_json()["items"][0]["id"], profile["id"])
 
+    def test_worker_can_see_existing_profile_by_account_or_matching_phone(self):
+        # A homeowner registers a profile for a worker; the worker signs in later
+        # with the same mobile number and should see that profile without re-registering.
+        created = self.client.post("/api/worker-profiles", json=self.payload())
+        self.assertEqual(created.status_code, 201, created.get_json())
+        with buildconnect_app.connect_db() as db:
+            db.execute(
+                """INSERT INTO users(name,email,phone,password_hash,role,status,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                ("Test Worker", "worker@example.com", "+919876543210", "unused", "Worker", "approved", buildconnect_app.now()),
+            )
+            worker_id = db.execute("SELECT id FROM users WHERE email=?", ("worker@example.com",)).fetchone()["id"]
+        with self.client.session_transaction() as session:
+            session["user_id"] = worker_id
+
+        response = self.client.get("/api/worker/my-profile")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        item = response.get_json()["item"]
+        self.assertEqual(item["name"], "Test Worker")
+        self.assertEqual(item["phone"], "+919876543210")
+        self.assertEqual(item["id"], created.get_json()["item"]["id"])
+
+    def test_non_worker_cannot_use_my_profile_endpoint(self):
+        response = self.client.get("/api/worker/my-profile")
+        self.assertEqual(response.status_code, 403)
+
     def test_invalid_phone_is_rejected_without_saving(self):
         payload = self.payload()
         payload["phone"] = "123"
