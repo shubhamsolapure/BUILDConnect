@@ -1509,6 +1509,18 @@
         // 3. WORKFORCE RECRUITMENT MODULE
         // ==========================================
         function WorkforceModule({ workers, setWorkers, showToast, shortlisted, setShortlisted }) {
+            useEffect(() => {
+                fetch('/api/worker-profiles').then(response => {
+                    if (!response.ok) throw new Error('Could not load saved worker profiles.');
+                    return response.json();
+                }).then(data => {
+                    const profiles = Array.isArray(data.items) ? data.items : [];
+                    setWorkers(current => {
+                        const existing = new Set(current.map(worker => String(worker.id)));
+                        return [...profiles.filter(worker => !existing.has(String(worker.id))), ...current];
+                    });
+                }).catch(error => console.error('Worker profile load failed:', error));
+            }, [setWorkers]);
             const [subTab, setSubTab] = useState('find'); // find, register, requests
             const [tradeFilter, setTradeFilter] = useState('All');
             const [cityFilter, setCityFilter] = useState('All');
@@ -1529,32 +1541,39 @@
             });
 
             // Handle New Registration
-            const handleWorkerRegister = (e) => {
+            const [registering, setRegistering] = useState(false);
+            const [registrationError, setRegistrationError] = useState('');
+            const handleWorkerRegister = async (e) => {
                 e.preventDefault();
-                if(!regForm.fullName || !regForm.phone) {
-                    alert("Please fill in required name and mobile number.");
+                setRegistrationError('');
+                if (!regForm.fullName.trim() || !regForm.phone.trim()) {
+                    setRegistrationError('Please enter the worker name and mobile number.');
                     return;
                 }
-                const newW = {
-                    id: `w-${Date.now()}`,
-                    name: regForm.fullName,
-                    trade: regForm.trade,
-                    skills: regForm.skills.split(',').map(s=>s.trim()),
-                    exp: Number(regForm.exp),
-                    city: regForm.city,
-                    wage: Number(regForm.wage),
-                    availability: regForm.availability,
-                    teamSize: Number(regForm.teamSize),
-                    rating: 5.0,
-                    verified: false,
-                    phone: regForm.phone,
-                    status: 'Available',
-                    notifyChannel: regForm.notifyChannel,
-                    notifyConsent: Boolean(regForm.notifyConsent)
-                };
-                setWorkers([newW, ...workers]);
-                showToast(`Worker profile registered successfully! Registration ID: BC-WRK-${Math.floor(1000 + Math.random() * 9000)}`);
-                setSubTab('find');
+                setRegistering(true);
+                try {
+                    const response = await fetch('/api/worker-profiles', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            name: regForm.fullName, phone: regForm.phone, trade: regForm.trade,
+                            skills: regForm.skills, exp: regForm.exp, city: regForm.city, wage: regForm.wage,
+                            teamSize: regForm.teamSize, availability: regForm.availability,
+                            notifyChannel: regForm.notifyChannel, notifyConsent: Boolean(regForm.notifyConsent)
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save worker profile.');
+                    const profile = data.item;
+                    setWorkers(current => [profile, ...current.filter(worker => String(worker.id) !== String(profile.id))]);
+                    showToast(data.message || 'Worker profile saved successfully.');
+                    setRegForm({fullName:'', phone:'', trade:'Masonry', skills:'', exp:5, city:'Pune', wage:800, teamSize:1, availability:'Immediate', notifyChannel:'sms', notifyConsent:false});
+                    setSubTab('find');
+                } catch (error) {
+                    setRegistrationError(error.message || 'Could not save worker profile. Please try again.');
+                } finally {
+                    setRegistering(false);
+                }
             };
 
             const filteredWorkers = workers.filter(w => {
@@ -1583,6 +1602,10 @@
                                 className={`px-3 py-1.5 rounded-md transition ${subTab === 'find' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
                             >
                                 Find Workers ({workers.length})
+                            </button>
+                            <button type="button" onClick={() => { setRegistrationError(''); setSubTab('register'); }}
+                                className={`px-3 py-1.5 rounded-md transition ${subTab === 'register' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
+                                Register Worker
                             </button>
                         </div>
                     </div>
@@ -1704,6 +1727,8 @@
                     {/* SUB TAB 2: REGISTER AS WORKER */}
                     {subTab === 'register' && (
                         <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                            {registrationError && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{registrationError}</div>}
+                            <p className="mb-4 text-xs text-slate-500">Saved profiles appear in the workforce directory for signed-in, approved users. Your contact number is displayed on the profile card.</p>
                             <h3 className="font-bold text-lg mb-1">Worker Registration Portal</h3>
                             <p className="text-xs text-slate-500 mb-4">Register your construction skills to receive work opportunities directly from homeowners and contractors.</p>
                             

@@ -145,6 +145,13 @@ def init_db():
                 id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL, record_id BIGINT NOT NULL,
                 worker_id BIGINT NOT NULL, message TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL, UNIQUE(record_id, worker_id))""",
+            """CREATE TABLE IF NOT EXISTS worker_profiles (
+                id BIGSERIAL PRIMARY KEY, created_by BIGINT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL,
+                trade TEXT NOT NULL, skills TEXT NOT NULL DEFAULT '[]', exp INTEGER NOT NULL DEFAULT 0,
+                city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
+                availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
+                notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_worker_profiles_created_at ON worker_profiles(id)",
             "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)",
             "CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)"
@@ -217,6 +224,13 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL, record_id INTEGER NOT NULL,
             worker_id INTEGER NOT NULL, message TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL, UNIQUE(record_id, worker_id))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS worker_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_by INTEGER NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL,
+            trade TEXT NOT NULL, skills TEXT NOT NULL DEFAULT '[]', exp INTEGER NOT NULL DEFAULT 0,
+            city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
+            availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
+            notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_worker_profiles_created_at ON worker_profiles(id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_org_members_user_status ON organization_members(user_id, status)')
@@ -531,6 +545,85 @@ def list_workspace_records(organization_id):
     items = [{**dict(row), 'payload': json.loads(row['payload'])} for row in rows]
     return jsonify(items=items)
 
+
+
+def worker_profile_json(row):
+    item = dict(row)
+    item['skills'] = json.loads(item.pop('skills'))
+    item.pop('created_by', None)
+    item['verified'] = False
+    item['rating'] = None
+    item['status'] = 'Available'
+    return item
+
+
+@app.get('/api/worker-profiles')
+@login_required
+def list_worker_profiles():
+    # The directory is available only to approved, logged-in users.
+    with connect_db() as db:
+        rows = db.execute('''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
+                                    availability,notify_channel,notify_consent,created_at
+                             FROM worker_profiles ORDER BY id DESC LIMIT 1000''').fetchall()
+    items = []
+    for row in rows:
+        item = worker_profile_json(row)
+        item['id'] = 'profile-' + str(item['id'])
+        item['teamSize'] = item.pop('team_size')
+        item['notifyChannel'] = item.pop('notify_channel')
+        item['notifyConsent'] = bool(item.pop('notify_consent'))
+        items.append(item)
+    return jsonify(items=items)
+
+
+@app.post('/api/worker-profiles')
+@login_required
+def create_worker_profile():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name', '')).strip()[:100]
+    phone = normalize_indian_phone(data.get('phone'))
+    trade = str(data.get('trade', '')).strip()[:80]
+    city = str(data.get('city', '')).strip()[:100]
+    availability = str(data.get('availability', 'Immediate')).strip()[:60]
+    channel = str(data.get('notifyChannel', 'sms')).strip().lower()
+    try:
+        exp = int(data.get('exp', 0))
+        wage = int(data.get('wage', 0))
+        team_size = int(data.get('teamSize', 1))
+    except (TypeError, ValueError):
+        return jsonify(error='Experience, wage, and team size must be whole numbers.'), 400
+    raw_skills = data.get('skills', [])
+    if isinstance(raw_skills, str):
+        skills = [part.strip()[:80] for part in raw_skills.split(',') if part.strip()][:30]
+    elif isinstance(raw_skills, list):
+        skills = [str(part).strip()[:80] for part in raw_skills if str(part).strip()][:30]
+    else:
+        return jsonify(error='Skills must be a list or comma-separated text.'), 400
+    if not name or not phone or not trade or not city or not availability:
+        return jsonify(error='Name, valid Indian mobile number, trade, city, and availability are required.'), 400
+    if exp < 0 or exp > 70 or wage < 0 or wage > 10000000 or team_size < 1 or team_size > 10000:
+        return jsonify(error='Enter valid experience, wage, and team size values.'), 400
+    if channel not in {'sms', 'whatsapp'}:
+        return jsonify(error='Notification channel must be SMS or WhatsApp.'), 400
+    notify_consent = bool(data.get('notifyConsent', False))
+    stamp = now()
+    with connect_db() as db:
+        cur = db.execute('''INSERT INTO worker_profiles
+                            (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
+                             notify_channel,notify_consent,created_at)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
+                         (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
+                          exp, city, wage, team_size, availability, channel, int(notify_consent), stamp))
+        profile_id = cur.fetchone()['id']
+        row = db.execute('''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
+                                   availability,notify_channel,notify_consent,created_at
+                            FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
+    item = worker_profile_json(row)
+    item['id'] = 'profile-' + str(item['id'])
+    item['teamSize'] = item.pop('team_size')
+    item['notifyChannel'] = item.pop('notify_channel')
+    item['notifyConsent'] = bool(item.pop('notify_consent'))
+    return jsonify(ok=True, item=item, message='Worker profile saved and added to the workforce directory.'), 201
 
 
 @app.get('/api/worker/projects')
@@ -928,8 +1021,21 @@ def create_work_offer():
         saved = db.execute('SELECT payload FROM app_state WHERE id=1').fetchone()
     saved_workers = json.loads(saved['payload']).get('workers', []) if saved else []
     worker = next((w for w in saved_workers if str(w.get('id', '')) == worker_id), None)
+    if not isinstance(worker, dict) and worker_id.startswith('profile-'):
+        try:
+            profile_id = int(worker_id.removeprefix('profile-'))
+        except ValueError:
+            profile_id = 0
+        if profile_id:
+            with connect_db() as db:
+                profile = db.execute('''SELECT name,phone,notify_channel,notify_consent
+                                        FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
+            if profile:
+                worker = {'id': worker_id, 'name': profile['name'], 'phone': profile['phone'],
+                          'notifyChannel': profile['notify_channel'],
+                          'notifyConsent': bool(profile['notify_consent'])}
     if not isinstance(worker, dict):
-        return jsonify(error='Worker profile was not found in saved state. Refresh and try again.'), 404
+        return jsonify(error='Worker profile was not found. Refresh and try again.'), 404
     name = str(worker.get('name', '')).strip()[:120]
     channel = str(worker.get('notifyChannel', 'sms')).strip().lower()
     job_title = str(offer.get('jobTitle', '')).strip()[:120]
