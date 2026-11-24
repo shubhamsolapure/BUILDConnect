@@ -17,7 +17,6 @@ from app import app, connect_db, DB_INTEGRITY_ERRORS, now, USE_POSTGRES
 @app.post("/api/admin/bootstrap")
 def bootstrap_first_admin():
     expected_token = os.environ.get("ADMIN_BOOTSTRAP_TOKEN", "")
-    # Require a high-entropy secret; keep the route unavailable unless configured.
     if len(expected_token) < 32:
         return jsonify(error="Admin recovery is not enabled."), 404
 
@@ -35,14 +34,13 @@ def bootstrap_first_admin():
 
     if not name:
         return jsonify(error="Admin name is required."), 400
-    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return jsonify(error="Enter a valid Admin email address."), 400
     if not isinstance(password, str) or len(password) < 14:
         return jsonify(error="Admin password must be at least 14 characters."), 400
 
     try:
         with connect_db() as db:
-            # Serialize concurrent recovery attempts on PostgreSQL.
             if USE_POSTGRES:
                 db.execute("SELECT pg_advisory_xact_lock(918273645)")
             if db.execute("SELECT 1 FROM users WHERE role='Admin' LIMIT 1").fetchone():
