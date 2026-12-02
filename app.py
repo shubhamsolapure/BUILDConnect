@@ -903,10 +903,13 @@ def sitemap():
 @app.get('/robots.txt')
 def robots_txt():
     from flask import Response
-    return Response(
+    response = Response(
         'User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n',
         mimetype='text/plain'
     )
+    # Prevent an old restrictive robots.txt response from remaining cached.
+    response.headers['Cache-Control'] = 'no-cache, max-age=0, must-revalidate'
+    return response
 
 
 @app.get('/api/health')
