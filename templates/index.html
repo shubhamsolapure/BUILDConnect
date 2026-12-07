@@ -185,6 +185,8 @@
             const [authRegisterMethod, setAuthRegisterMethod] = useState('email');
             const [authPassword, setAuthPassword] = useState('');
             const [authRole, setAuthRole] = useState('Homeowner');
+            const [authProfessionalCity, setAuthProfessionalCity] = useState('');
+            const [authProfessionalSpecialty, setAuthProfessionalSpecialty] = useState('');
             const [authError, setAuthError] = useState('');
             const [authNotice, setAuthNotice] = useState('');
             const [pendingUsers, setPendingUsers] = useState([]);
@@ -211,7 +213,9 @@
                         phone: authRegisterMethod === 'mobile' ? authPhone : '',
                         registration_method: authRegisterMethod,
                         password: authPassword,
-                        role: authRole
+                        role: authRole,
+                        professional_city: authProfessionalCity,
+                        professional_specialty: authProfessionalSpecialty
                     }
                     : {identifier: authEmail, password: authPassword};
                 try {
@@ -733,10 +737,19 @@
                                     <input required maxLength="100" value={authName} onChange={e => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border p-3" autoComplete="name" />
                                 </label>
                                 <label className="block text-sm font-medium text-slate-700">Account type
-                                    <select value={authRole} onChange={e => setAuthRole(e.target.value)} className="mt-1 w-full rounded-lg border p-3">
+                                    <select value={authRole} onChange={e => {setAuthRole(e.target.value); setAuthProfessionalCity(''); setAuthProfessionalSpecialty('');}} className="mt-1 w-full rounded-lg border p-3">
                                         <option>Homeowner</option><option>Engineer</option><option>Contractor</option><option>Worker</option><option>Supplier</option>
                                     </select>
                                 </label>
+                                {['Engineer','Supplier'].includes(authRole) && <>
+                                    <label className="block text-sm font-medium text-slate-700">{authRole === 'Supplier' ? 'Business / supply city' : 'Professional city'}
+                                        <input required maxLength="100" value={authProfessionalCity} onChange={e => setAuthProfessionalCity(e.target.value)} placeholder="e.g. Pune" className="mt-1 w-full rounded-lg border p-3" autoComplete="address-level2" />
+                                    </label>
+                                    <label className="block text-sm font-medium text-slate-700">Specialization / materials supplied <span className="font-normal text-slate-400">(optional)</span>
+                                        <input maxLength="120" value={authProfessionalSpecialty} onChange={e => setAuthProfessionalSpecialty(e.target.value)} placeholder={authRole === 'Supplier' ? 'e.g. Cement, steel, bricks' : 'e.g. Structural design, site supervision'} className="mt-1 w-full rounded-lg border p-3" />
+                                    </label>
+                                    <p className="text-xs text-slate-500">After Admin approval, your name and professional details will appear automatically in the Professional Directory.</p>
+                                </>}
                             </>}
                             {authMode === 'register' && <>
                                 <div>
@@ -1893,8 +1906,32 @@
         // ==========================================
         function ProfessionalDirectoryModule({ showToast }) {
             const [category, setCategory] = useState('All');
+            const [registeredProfessionals, setRegisteredProfessionals] = useState([]);
+            const [directoryLoading, setDirectoryLoading] = useState(true);
+            const [directoryError, setDirectoryError] = useState('');
 
-            const filtered = INITIAL_PROFS.filter(p => category === 'All' || p.category === category);
+            useEffect(() => {
+                let cancelled = false;
+                fetch('/api/professional-profiles')
+                    .then(async response => {
+                        const data = await response.json();
+                        if (!response.ok) throw new Error(data.error || 'Could not load registered professionals.');
+                        return data;
+                    })
+                    .then(data => {
+                        if (!cancelled) setRegisteredProfessionals(Array.isArray(data.items) ? data.items : []);
+                    })
+                    .catch(error => {
+                        if (!cancelled) setDirectoryError(error.message || 'Could not load registered professionals.');
+                    })
+                    .finally(() => {
+                        if (!cancelled) setDirectoryLoading(false);
+                    });
+                return () => { cancelled = true; };
+            }, []);
+
+            const directoryItems = [...registeredProfessionals, ...INITIAL_PROFS];
+            const filtered = directoryItems.filter(p => category === 'All' || p.category === category);
 
             return (
                 <div className="space-y-6">
@@ -1905,11 +1942,11 @@
                                 <span>Professional Directory & Hiring Marketplace</span>
                             </h2>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                Verified Civil Engineers, Architects, Structural Consultants, and Turnkey Contractors.
+                                Browse approved BUILDConnect Engineers and Material Suppliers alongside sample professional listings.
                             </p>
                         </div>
-                        <div className="flex gap-2 text-xs">
-                            {['All', 'Architect', 'Civil Engineer', 'Contractor'].map(c => (
+                        <div className="flex flex-wrap gap-2 text-xs">
+                            {['All', 'Architect', 'Civil Engineer', 'Contractor', 'Material Supplier'].map(c => (
                                 <button
                                     key={c}
                                     onClick={() => setCategory(c)}
@@ -1921,18 +1958,23 @@
                         </div>
                     </div>
 
+                    {directoryError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{directoryError} Sample listings remain available.</p>}
+                    {directoryLoading && <p className="text-sm text-slate-500">Loading registered professionals…</p>}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         {filtered.map(p => (
                             <div key={p.id} className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 flex flex-col justify-between">
                                 <div className="space-y-3">
                                     <div className="flex items-center gap-3">
-                                        <img src={p.image} alt={p.name} className="w-12 h-12 rounded-full object-cover border border-emerald-500" />
+                                        {p.image
+                                            ? <img src={p.image} alt="" className="w-12 h-12 rounded-full object-cover border border-emerald-500" />
+                                            : <div className="w-12 h-12 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 flex items-center justify-center dark:bg-emerald-950/40 dark:border-emerald-900"><i data-lucide={p.category === 'Material Supplier' ? 'package' : 'hard-hat'} className="w-5 h-5"></i></div>}
                                         <div>
                                             <h3 className="font-bold text-sm">{p.name}</h3>
                                             <span className="text-xs text-emerald-600 font-medium block">{p.category}</span>
-                                            <span className="text-[11px] text-slate-400">{p.city} • {p.exp} Yrs Exp</span>
+                                            <span className="text-[11px] text-slate-400">{p.city} • {Number(p.exp || 0) > 0 ? p.exp + ' Yrs Exp' : 'Experience not added'}</span>
                                         </div>
                                     </div>
+                                    {p.specialty && <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{p.specialty}</p>}
                                     <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{p.bio}</p>
                                     <div className="flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg">
                                         <span className="text-slate-500">Indicative Fee:</span>
@@ -1947,6 +1989,7 @@
                                 </button>
                             </div>
                         ))}
+                        {filtered.length === 0 && !directoryLoading && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-slate-500 md:col-span-2 lg:col-span-3">No professionals are listed in this category yet.</p>}
                     </div>
                 </div>
             );
