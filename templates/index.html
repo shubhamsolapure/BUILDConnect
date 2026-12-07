@@ -1872,6 +1872,7 @@
                                                     <i data-lucide="map-pin" className="w-3.5 h-3.5 text-slate-400"></i>
                                                     <span>{w.city} Area</span>
                                                 </div>
+                                                {w.user_id && <div className="flex items-center gap-2 text-[10px] text-slate-400"><span>Account ID: {w.user_id}</span></div>}
                                                 <div className="flex items-center gap-2">
                                                     <i data-lucide="users" className="w-3.5 h-3.5 text-slate-400"></i>
                                                     <span>{w.teamSize > 1 ? `Team of ${w.teamSize} Workers` : 'Individual Skilled Worker'}</span>
