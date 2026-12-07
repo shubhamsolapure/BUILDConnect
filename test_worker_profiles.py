@@ -24,6 +24,7 @@ class WorkerProfileTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect_app.app.test_client()
         with buildconnect_app.connect_db() as db:
+            db.execute("DELETE FROM worker_profile_links")
             db.execute("DELETE FROM worker_profiles")
             db.execute("DELETE FROM users")
             db.execute(
