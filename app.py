@@ -151,6 +151,8 @@ def init_db():
                 city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
                 availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
                 notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS worker_profile_links (
+                user_id BIGINT PRIMARY KEY, profile_id BIGINT NOT NULL UNIQUE, created_at TEXT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS professional_profiles (
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, category TEXT NOT NULL,
                 city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
@@ -200,6 +202,10 @@ def init_db():
             db.execute("ALTER TABLE professional_profiles ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE")
             # Older deployments created worker_profiles before account linkage was added.
             db.execute("ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS created_by BIGINT")
+            db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
+                          SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
+                          WHERE u.role='Worker' AND u.status='approved' AND u.phone IS NOT NULL
+                          ON CONFLICT(user_id) DO NOTHING''')
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
             db.execute(
                 """INSERT INTO professional_profiles
@@ -277,6 +283,8 @@ def init_db():
             city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
             availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
             notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS worker_profile_links (
+            user_id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL)''')
         db.execute('''CREATE TABLE IF NOT EXISTS professional_profiles (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL UNIQUE, category TEXT NOT NULL,
             city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
@@ -308,6 +316,9 @@ def init_db():
         worker_profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(worker_profiles)').fetchall()}
         if 'created_by' not in worker_profile_columns:
             db.execute('ALTER TABLE worker_profiles ADD COLUMN created_by INTEGER')
+        db.execute('''INSERT OR IGNORE INTO worker_profile_links(user_id,profile_id,created_at)
+                      SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
+                      WHERE u.role='Worker' AND u.status='approved' AND u.phone IS NOT NULL''')
         profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(professional_profiles)').fetchall()}
         if 'verified' not in profile_columns:
             db.execute("ALTER TABLE professional_profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
@@ -693,17 +704,18 @@ def list_worker_profiles():
         rows = db.execute('''SELECT wp.id, wp.name, wp.phone, wp.trade, wp.skills, wp.exp, wp.city,
                                     wp.wage, wp.team_size, wp.availability, wp.notify_channel,
                                     wp.notify_consent, wp.created_at,
-                                    (SELECT u.id FROM users u
-                                     WHERE u.role='Worker' AND u.status='approved'
-                                       AND (u.id=wp.created_by OR (u.phone IS NOT NULL AND u.phone=wp.phone))
-                                     ORDER BY CASE WHEN u.id=wp.created_by THEN 0 ELSE 1 END, u.id
-                                     LIMIT 1) AS user_id
+                                    COALESCE(
+                                      (SELECT u.id FROM worker_profile_links l JOIN users u ON u.id=l.user_id
+                                       WHERE l.profile_id=wp.id AND u.role='Worker' AND u.status='approved' LIMIT 1),
+                                      (SELECT u.id FROM users u WHERE u.role='Worker' AND u.status='approved'
+                                       AND u.phone IS NOT NULL AND u.phone=wp.phone LIMIT 1)
+                                    ) AS user_id
                              FROM worker_profiles wp ORDER BY wp.id DESC LIMIT 1000''').fetchall()
         accounts = db.execute('''SELECT u.id, u.name FROM users u
                                 WHERE u.role='Worker' AND u.status='approved'
+                                  AND NOT EXISTS (SELECT 1 FROM worker_profile_links l WHERE l.user_id=u.id)
                                   AND NOT EXISTS (SELECT 1 FROM worker_profiles wp
-                                                  WHERE wp.created_by=u.id
-                                                     OR (u.phone IS NOT NULL AND wp.phone=u.phone))
+                                                  WHERE u.phone IS NOT NULL AND wp.phone=u.phone)
                                 ORDER BY LOWER(u.name), u.id LIMIT 1000''').fetchall()
     items = []
     for row in rows:
@@ -789,14 +801,17 @@ def get_my_worker_profile():
     with connect_db() as db:
         user = db.execute('SELECT phone FROM users WHERE id=?', (g.current_user['id'],)).fetchone()
         account_phone = normalize_indian_phone(user['phone']) if user and user['phone'] else None
+        linked_profile = db.execute('SELECT profile_id FROM worker_profile_links WHERE user_id=?',
+                                    (g.current_user['id'],)).fetchone()
+        linked_profile_id = linked_profile['profile_id'] if linked_profile else None
         row = db.execute(
             '''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
                       availability,notify_channel,notify_consent,created_at
                FROM worker_profiles
-               WHERE created_by=? OR (? IS NOT NULL AND phone=?)
-               ORDER BY CASE WHEN created_by=? THEN 0 ELSE 1 END, id DESC
+               WHERE (? IS NOT NULL AND id=?) OR (? IS NOT NULL AND phone=?)
+               ORDER BY CASE WHEN (? IS NOT NULL AND id=?) THEN 0 ELSE 1 END, id DESC
                LIMIT 1''',
-            (g.current_user['id'], account_phone, account_phone, g.current_user['id'])
+            (linked_profile_id, linked_profile_id, account_phone, account_phone, linked_profile_id, linked_profile_id)
         ).fetchone()
     if not row:
         return jsonify(item=None), 200
@@ -849,6 +864,11 @@ def create_worker_profile():
                          (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
                           exp, city, wage, team_size, availability, channel, int(notify_consent), stamp))
         profile_id = cur.fetchone()['id']
+        if g.current_user['role'] == 'Worker':
+            db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
+                          VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+                          profile_id=excluded.profile_id,created_at=excluded.created_at''',
+                       (g.current_user['id'], profile_id, stamp))
         row = db.execute('''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
                                    availability,notify_channel,notify_consent,created_at
                             FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
