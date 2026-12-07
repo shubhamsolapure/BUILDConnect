@@ -130,6 +130,13 @@ def init_db():
                 id BIGSERIAL PRIMARY KEY, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
                 channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
                 status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS direct_work_offers (
+                id BIGSERIAL PRIMARY KEY, sender_user_id BIGINT NOT NULL, worker_user_id BIGINT NOT NULL,
+                job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending', response_note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_direct_work_offers_worker ON direct_work_offers(worker_user_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_direct_work_offers_sender ON direct_work_offers(sender_user_id, id)",
             """CREATE TABLE IF NOT EXISTS organizations (
                 id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, created_by BIGINT NOT NULL,
                 created_at TEXT NOT NULL)""",
@@ -269,6 +276,13 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, worker_name TEXT NOT NULL, phone TEXT NOT NULL,
             channel TEXT NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL, wage TEXT NOT NULL,
             status TEXT NOT NULL, provider_sid TEXT, error TEXT, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS direct_work_offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, sender_user_id INTEGER NOT NULL,
+            worker_user_id INTEGER NOT NULL, job_title TEXT NOT NULL, city TEXT NOT NULL,
+            wage TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+            response_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_direct_work_offers_worker ON direct_work_offers(worker_user_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_direct_work_offers_sender ON direct_work_offers(sender_user_id, id)')
         db.execute('''CREATE TABLE IF NOT EXISTS organizations (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
             created_by INTEGER NOT NULL, created_at TEXT NOT NULL)''')
@@ -1690,11 +1704,80 @@ def create_work_offer():
                             (worker_user_id,)).fetchone()
         if not worker:
             return jsonify(error='Worker account was not found or is not approved.'), 404
-        body = f'Work: {job_title}. Location: {city}. Daily wage: ₹{wage}. Log in to BUILDConnect to review this offer and contact the sender.'
+        cur = db.execute('''INSERT INTO direct_work_offers
+                            (sender_user_id,worker_user_id,job_title,city,wage,status,response_note,created_at,updated_at)
+                            VALUES(?,?,?,?,?,'pending','',?,?) RETURNING id''',
+                         (g.current_user['id'], worker_user_id, job_title, city, wage, stamp, stamp))
+        offer_record_id = cur.fetchone()['id']
+        body = f'Offer #{offer_record_id} from {g.current_user["name"]}: {job_title}. Location: {city}. Daily wage: ₹{wage}. Open Worker Portal > Work Offers to accept or decline.'
         create_user_notification(db, worker_user_id, 'New work offer', body, kind='work_offer', link='/')
         db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
-                   ('work_offer_in_app', json.dumps({'worker_user_id': worker_user_id, 'sender_user_id': g.current_user['id']}), stamp))
-    return jsonify(ok=True, status='created', message='Work offer saved to the worker BUILDConnect notification inbox.'), 201
+                   ('work_offer_in_app', json.dumps({'offer_id': offer_record_id, 'worker_user_id': worker_user_id, 'sender_user_id': g.current_user['id']}), stamp))
+    return jsonify(ok=True, status='created', offer_id=offer_record_id,
+                   message='Work offer saved to the worker BUILDConnect notification inbox.'), 201
+
+
+@app.get('/api/my/work-offers')
+@login_required
+def list_my_direct_work_offers():
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Worker access required.'), 403
+    with connect_db() as db:
+        rows = db.execute('''SELECT o.id,o.job_title,o.city,o.wage,o.status,o.response_note,o.created_at,o.updated_at,
+                                    u.name AS sender_name,u.role AS sender_role
+                             FROM direct_work_offers o JOIN users u ON u.id=o.sender_user_id
+                             WHERE o.worker_user_id=? ORDER BY o.id DESC LIMIT 100''',
+                          (g.current_user['id'],)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.patch('/api/my/work-offers/<int:offer_id>')
+@login_required
+def respond_to_direct_work_offer(offer_id):
+    if g.current_user['role'] != 'Worker':
+        return jsonify(error='Worker access required.'), 403
+    data = request.get_json(silent=True) or {}
+    status = str(data.get('status', '')).strip().lower()
+    if status not in {'accepted', 'declined'}:
+        return jsonify(error='Choose accepted or declined.'), 400
+    response_note = str(data.get('response_note', '')).strip()[:300]
+    stamp = now()
+    with connect_db() as db:
+        offer = db.execute('''SELECT o.id,o.sender_user_id,o.worker_user_id,o.job_title,o.city,o.wage,o.status,
+                                     u.name AS sender_name
+                              FROM direct_work_offers o JOIN users u ON u.id=o.sender_user_id
+                              WHERE o.id=? AND o.worker_user_id=?''',
+                           (offer_id, g.current_user['id'])).fetchone()
+        if not offer:
+            return jsonify(error='Work offer not found.'), 404
+        if offer['status'] != 'pending':
+            return jsonify(error='You have already responded to this offer.'), 409
+        db.execute('''UPDATE direct_work_offers SET status=?,response_note=?,updated_at=?
+                      WHERE id=? AND worker_user_id=? AND status='pending' ''',
+                   (status, response_note, stamp, offer_id, g.current_user['id']))
+        message = f'{g.current_user["name"]} {status} your offer #{offer_id}: {offer["job_title"]} in {offer["city"]} (₹{offer["wage"]}/day).'
+        if response_note:
+            message += f' Worker note: {response_note}'
+        create_user_notification(db, offer['sender_user_id'], 'Worker ' + status + ' your offer', message,
+                                 kind='work_offer_response', link='/')
+        db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
+                   ('work_offer_response', json.dumps({'offer_id': offer_id, 'worker_user_id': g.current_user['id'],
+                                                        'sender_user_id': offer['sender_user_id'], 'status': status}), stamp))
+    return jsonify(ok=True, status=status, message='Your response has been sent to ' + offer['sender_name'] + '.')
+
+
+@app.get('/api/my/sent-work-offers')
+@login_required
+def list_my_sent_work_offers():
+    if g.current_user['role'] not in {'Homeowner', 'Engineer', 'Contractor'}:
+        return jsonify(error='Hiring account access required.'), 403
+    with connect_db() as db:
+        rows = db.execute('''SELECT o.id,o.job_title,o.city,o.wage,o.status,o.response_note,o.created_at,o.updated_at,
+                                    w.name AS worker_name
+                             FROM direct_work_offers o JOIN users w ON w.id=o.worker_user_id
+                             WHERE o.sender_user_id=? ORDER BY o.id DESC LIMIT 100''',
+                          (g.current_user['id'],)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
 
 
 @app.get('/api/work-offers')
