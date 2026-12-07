@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("professional_reviews", "notifications", "admin_audit_log", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -559,6 +559,74 @@ class SecurityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+
+
+    def test_professional_can_edit_own_directory_profile(self):
+        engineer_id = self.create_user("profile-owner@example.test", "Engineer", "approved")
+        buildconnect.init_db()
+        self.client.post("/api/auth/logout")
+        response = self.login("profile-owner@example.test")
+        self.assertEqual(response.status_code, 200)
+        updated = self.client.put(
+            "/api/professional-profiles/me",
+            json={"city": "Pune", "specialty": "Structural design", "experience": 7,
+                  "rate": "Contact for rates", "bio": "RCC design and site supervision."},
+        )
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        directory = self.client.get("/api/professional-profiles?q=structural&city=pune")
+        self.assertEqual(directory.status_code, 200)
+        item = next(row for row in directory.get_json()["items"] if row["user_id"] == engineer_id)
+        self.assertEqual(item["specialty"], "Structural design")
+        self.assertEqual(item["exp"], 7)
+
+    def test_notifications_are_user_scoped_and_mark_read(self):
+        with buildconnect.connect_db() as db:
+            buildconnect.create_user_notification(db, self.user_id, "Test notification", "Private message", "test", "/")
+            buildconnect.create_user_notification(db, self.admin_id, "Admin only", "Not for user", "test", "/")
+        self.assertEqual(self.login().status_code, 200)
+        response = self.client.get("/api/notifications")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["unread_count"], 1)
+        item = response.get_json()["items"][0]
+        self.assertEqual(item["title"], "Test notification")
+        self.assertEqual(self.client.patch(f"/api/notifications/{item['id']}/read").status_code, 200)
+        self.assertEqual(self.client.get("/api/notifications").get_json()["unread_count"], 0)
+
+    def test_admin_can_verify_approved_professional(self):
+        engineer_id = self.create_user("verify-me@example.test", "Engineer", "approved")
+        buildconnect.init_db()
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        response = self.client.post(f"/api/admin/users/{engineer_id}/verify")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        directory = self.client.get("/api/professional-profiles")
+        item = next(row for row in directory.get_json()["items"] if row["user_id"] == engineer_id)
+        self.assertTrue(item["verified"])
+
+    def test_professional_review_requires_completed_assigned_project_and_admin_moderation(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        engineer_id = self.create_user("reviewed-engineer@example.test", "Engineer", "approved")
+        buildconnect.init_db()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Completed design project",
+                  "payload": {"status": "Completed", "professional_user_ids": [engineer_id]}},
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        review = self.client.post(
+            f"/api/professional-profiles/{engineer_id}/reviews",
+            json={"project_id": created.get_json()["id"], "rating": 5, "comment": "Good project support."},
+        )
+        self.assertEqual(review.status_code, 201, review.get_json())
+        self.assertEqual(self.client.get(f"/api/professional-profiles/{engineer_id}/reviews").get_json()["items"], [])
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        with buildconnect.connect_db() as db:
+            review_id = db.execute("SELECT id FROM professional_reviews WHERE professional_user_id=?", (engineer_id,)).fetchone()["id"]
+        approved = self.client.post(f"/api/admin/reviews/{review_id}/approve")
+        self.assertEqual(approved.status_code, 200, approved.get_json())
+        visible = self.client.get(f"/api/professional-profiles/{engineer_id}/reviews")
+        self.assertEqual(len(visible.get_json()["items"]), 1)
 
 if __name__ == "__main__":
     unittest.main()
