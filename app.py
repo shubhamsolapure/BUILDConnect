@@ -682,7 +682,7 @@ def worker_profile_json(row):
 def list_worker_profiles():
     # The directory is available only to approved, logged-in users.
     with connect_db() as db:
-        rows = db.execute('''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
+        rows = db.execute('''SELECT id,created_by AS user_id,name,phone,trade,skills,exp,city,wage,team_size,
                                     availability,notify_channel,notify_consent,created_at
                              FROM worker_profiles ORDER BY id DESC LIMIT 1000''').fetchall()
     items = []
