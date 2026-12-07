@@ -794,8 +794,11 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(sent_offer["worker_name"], "Test User")
         notifications = self.client.get("/api/notifications")
         self.assertEqual(notifications.status_code, 200)
-        self.assertTrue(any(item["kind"] == "work_offer_response" and "accepted" in item["body"]
-                            for item in notifications.get_json()["items"]))
+        response_notification = next(
+            item for item in notifications.get_json()["items"]
+            if item["kind"] == "work_offer_response" and "accepted" in item["body"]
+        )
+        self.assertEqual(response_notification["link"], "/offers")
 
     def test_homeowner_engineer_contractor_and_supplier_can_send_and_track_offers(self):
         worker_id = self.create_user("multi-role-worker@example.test", "Worker", "approved")
