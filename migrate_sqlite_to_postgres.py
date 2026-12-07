@@ -24,8 +24,29 @@ import app
 
 BASE_DIR = Path(__file__).resolve().parent
 SOURCE_DB = Path(os.environ.get("BUILDCONNECT_DB", BASE_DIR / "instance" / "buildconnect.sqlite3"))
-TABLES = ("users", "app_state", "requests", "api_events", "work_offers")
-SERIAL_TABLES = ("users", "requests", "api_events", "work_offers")
+TABLES = (
+    "users",
+    "organizations",
+    "organization_members",
+    "worker_profiles",
+    "workspace_records",
+    "project_applications",
+    "app_state",
+    "requests",
+    "api_events",
+    "work_offers",
+    "auth_attempts",
+)
+SERIAL_TABLES = (
+    "users",
+    "organizations",
+    "worker_profiles",
+    "workspace_records",
+    "project_applications",
+    "requests",
+    "api_events",
+    "work_offers",
+)
 
 
 def main() -> None:
