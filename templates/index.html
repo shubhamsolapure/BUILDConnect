@@ -373,15 +373,29 @@
                 }
             };
 
+            const readWorkerApiResponse = async (response, endpointLabel) => {
+                const responseText = await response.text();
+                let data;
+                try { data = responseText ? JSON.parse(responseText) : {}; }
+                catch (_) {
+                    const contentType = response.headers.get('content-type') || 'unknown content type';
+                    throw new Error(endpointLabel + ' returned a non-JSON response (HTTP ' + response.status + ', ' + contentType + '). Refresh after the latest deployment; if it continues, the server route needs investigation.');
+                }
+                if (!response.ok) throw new Error(data.error || (endpointLabel + ' failed (HTTP ' + response.status + ').'));
+                return data;
+            };
+
             const loadWorkerProjects = async () => {
                 setWorkerProjectsLoading(true); setWorkerProjectsError('');
                 try {
-                    const [pr, ar, wr, xr] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications'), fetch('/api/worker/my-profile'), fetch('/api/my/assignments')]);
-                    const pd = await pr.json(), ad = await ar.json(), wd = await wr.json(), xd = await xr.json();
-                    if (!pr.ok) throw new Error(pd.error || 'Could not load available projects.');
-                    if (!ar.ok) throw new Error(ad.error || 'Could not load your applications.');
-                    if (!wr.ok) throw new Error(wd.error || 'Could not load your worker profile.');
-                    if (!xr.ok) throw new Error(xd.error || 'Could not load your project assignments.');
+                    const endpoints = [
+                        ['/api/worker/projects', 'Available projects'],
+                        ['/api/worker/applications', 'My applications'],
+                        ['/api/worker/my-profile', 'Worker profile'],
+                        ['/api/my/assignments', 'Project invitations']
+                    ];
+                    const responses = await Promise.all(endpoints.map(([url]) => fetch(url, {headers: {'Accept': 'application/json'}})));
+                    const [pd, ad, wd, xd] = await Promise.all(responses.map((response, index) => readWorkerApiResponse(response, endpoints[index][1])));
                     setWorkerAssignments(Array.isArray(xd.items) ? xd.items : []);
                     setWorkerProjects(Array.isArray(pd.items) ? pd.items : []);
                     setWorkerApplications(Array.isArray(ad.items) ? ad.items : []);
