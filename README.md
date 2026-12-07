@@ -1,90 +1,160 @@
-# BUILDConnect India — Work-offer notification starter
+# BUILDConnect India
 
-Flask backend for the React-in-a-single-HTML-file frontend. Production uses Neon PostgreSQL through `DATABASE_URL`; local development can use SQLite. Optional Twilio SMS / WhatsApp work-offer notifications are supported.
+BUILDConnect is a First-Year Engineering Design & Innovation (EDI) prototype for construction planning and workforce coordination in India. The project combines a Flask API, a single-page React interface, and a PostgreSQL database.
 
-## New work-offer workflow
+## Current architecture
 
-1. A worker registers and explicitly checks the notification consent box, chooses SMS or WhatsApp, and enters their phone in international format (example: `+919876543210`).
-2. The employer clicks **Send SMS / WhatsApp Offer** on that worker's card and enters the job title, location and daily wage.
-3. Flask checks explicit notification consent and phone format, attempts the Twilio send, and records the outcome in the configured database. A successful API response means Twilio accepted the request, not that the phone received it.
-4. `GET /api/work-offers` returns recent offer attempts. Keep this endpoint private before production use.
+- **Backend:** Python 3.12+, Flask, Gunicorn
+- **Frontend:** React 18, Babel Standalone, Tailwind CSS and Lucide Icons in `templates/index.html`
+- **Production database:** Neon PostgreSQL through `DATABASE_URL`
+- **Local development database:** SQLite
+- **Hosting:** Flask web service (for example, Render) with Neon PostgreSQL
 
+The Flask homepage serves `templates/index.html`. The root `index.html` is kept synchronized as a repository copy; make front-end changes in `templates/index.html` first.
 
-## Authentication and Admin approval
+## Accounts and approval
 
-- Public registration never accepts the `Admin` role. New registrations are stored as `pending` and are not logged in automatically. Login is rejected until an Admin approves the account.
-- The first Admin must be created from a trusted terminal connected to the intended PostgreSQL database with `DATABASE_URL` set, using `python app.py create-first-admin`. The command prompts interactively for the Admin name, email, and a password (minimum 14 characters); the password is not passed as a command-line argument or stored in source. It refuses to create a second bootstrap Admin and refuses to create one in local SQLite. Do not expose this command as a web route.
-- For Neon, copy the connection string for the exact production branch/database into the terminal's hidden `DATABASE_URL` prompt, then run the bootstrap command. Verify the Admin row in that same Neon database afterward. Never paste database credentials into source control or chat. Keep `SECRET_KEY` private and stable.
-- Log in as Admin, then use the **Pending account approvals** panel to approve registrations. Admin-only API routes are `GET /api/admin/pending-users` and `POST /api/admin/users/<id>/approve`; server-side role checks enforce access.
+BUILDConnect supports these account roles:
 
-## Authentication (details)
+- **Homeowner**
+- **Contractor**
+- **Engineer**
+- **Supplier**
+- **Worker**
+- **Admin** (created separately; it cannot be selected during public registration)
 
-- Register at the sign-in screen with a name, email, role, and password of at least 10 characters. Registration requires Admin approval before login or protected features are available.
-- Passwords are stored as Werkzeug password hashes, never as plaintext. Login establishes a server-signed Flask session cookie; the cookie is HttpOnly and SameSite=Lax. HTTPS deployments should set \`SESSION_COOKIE_SECURE=true\`.
-- Set a long, random \`SECRET_KEY\` in Render's environment settings. Do not use the local-development fallback secret in production.
-- The API routes for shared state, requests, events, and work offers require an approved logged-in session. Only Homeowner, Engineer, and Contractor accounts can submit work offers. Admin cannot be self-selected at registration.
-- This is an initial authentication layer, not a complete production security review. Legacy dashboard state remains shared and Admin-controlled; organization workspace records are membership-scoped. Email verification, password reset, stronger CSRF protection, privacy controls, and automated STOP handling still need work before the platform is used with sensitive data.
-- Existing anonymous API clients will receive HTTP 401 from protected routes. The health endpoint remains public.
+New accounts are created in a pending state. An Admin approves accounts before they can log in and use protected features.
 
-Required Render environment variables:
-\`\`\`text
-SECRET_KEY=<long-random-secret>
-SESSION_COOKIE_SECURE=true
-\`\`\`
+To create the first Admin, use a trusted terminal connected to the intended PostgreSQL database:
+
+```powershell
+python app.py create-first-admin
+```
+
+The command prompts interactively for the Admin name, email and password. It refuses to create the first Admin in local SQLite and should only be used by the project owner on the intended database. Do not put passwords or database credentials in source control, screenshots or chat.
+
+## Implemented database-backed workflows
+
+### Worker directory and profiles
+
+Approved Worker accounts are listed in the Worker Directory. Workers complete and update their own profile after signing in to the Worker Portal. The directory supports search by name, trade, city or skill and dynamic trade/city filters. Only profiles linked to an approved Worker account can receive in-app work offers.
+
+### Direct work offers
+
+Homeowner, Engineer, Contractor and Supplier accounts can send work offers to an approved Worker account.
+
+1. The sender selects a Worker and fills in the job title, location and daily wage.
+2. BUILDConnect saves the offer in `direct_work_offers` and creates an in-app notification for the Worker.
+3. The Worker can accept or decline from the notification or the dedicated Work Offers page.
+4. The sender receives an in-app response notification and can track the status from **Offers Sent**.
+
+Offer responses have separate status values: `pending`, `accepted` or `declined`. Sending a direct work offer does not automatically create a project assignment or employment contract. The direct offer workflow uses BUILDConnect in-app notifications only; it does not send SMS or WhatsApp messages.
+
+### Project workspaces and invitations
+
+Organization workspace records and membership are stored in the database. Workspace permissions are checked by the API. Project owners with the required workspace permissions can invite approved Workers, Engineers or Suppliers to a project. Invitations use a separate project-assignment workflow from direct work offers.
+
+Workers can view projects published for worker applications and submit applications. Project owners can review applications and update their status.
+
+### Professional directory
+
+Approved Engineer and Supplier accounts appear in the Professional Directory. Engineers and Suppliers can update their own public profile. Professional reviews are held for Admin moderation before publication.
+
+### SiteSentinel issue reports
+
+Homeowner, Contractor and Engineer accounts can submit site issue reports. Reports are scoped to the account that created them. Admins can view reports, set the status to Reviewing, Resolved or Rejected, and the reporter receives an in-app notification when the status changes.
+
+### Notifications and recorded enquiries
+
+Notifications are stored in the database and remain available when a user signs in later. Generic directory and demonstration marketplace enquiries are stored for Admin follow-up. A recorded enquiry does not mean that a supplier, seller or professional has been contacted.
+
+## Demonstration modules and sample data
+
+Some modules are still demonstrations rather than live services:
+
+- **Dashboard and budget calculator:** include sample project data and illustrative cost assumptions.
+- **Material price guide:** shows sample reference prices, not a live price feed or verified availability.
+- **MaterialLoop:** shows sample surplus listings; sellers, prices and quantities are not verified live inventory.
+- **BrickWise:** runs a simulated waste-detection result. It does not upload or analyse an actual site photo.
+- **PlanProof:** displays an illustrative quotation audit, not a current market benchmark or professional audit.
+- **AquaBuild:** calculates an indicative result using the selected rainfall assumption; check local rainfall, roof area and system efficiency before making a real design decision.
+
+Do not treat sample prices, sample listings, simulated scans, project examples or calculator outputs as quotations, engineering advice, or verified marketplace inventory.
 
 ## Run locally on Windows
 
-From the folder containing `app.py` and `requirements.txt`, run:
+From the repository folder containing `app.py` and `requirements.txt`:
 
 ```powershell
 python -m pip install -r requirements.txt
 python app.py
 ```
 
-Open `http://127.0.0.1:5000`. The app runs without Twilio credentials, but actual sending will return a clear configuration error until Twilio is configured.
+Open `http://127.0.0.1:5000`.
 
-## Configure Twilio
+On Render, a typical configuration is:
 
-1. Create a Twilio account and find the Account SID and Auth Token in the Twilio Console. Keep them secret.
-2. For SMS, acquire/configure a Twilio SMS-capable sender and set `TWILIO_SMS_FROM`. Sending and pricing/recipient rules depend on your account and destination country.
-3. For WhatsApp testing, activate Twilio's WhatsApp Sandbox and have each test recipient join it first. Set `TWILIO_WHATSAPP_FROM` to the exact WhatsApp sender shown by Twilio (often `whatsapp:+14155238886`).
-4. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, and `TWILIO_WHATSAPP_FROM` as environment variables. Do not paste secrets into source code, screenshots, GitHub, or this chat.
-5. WhatsApp policy: free-form messages are generally allowed only within the 24-hour customer-service window after the user messages your business. For business-initiated offers outside that window, configure an approved WhatsApp template and set `TWILIO_WHATSAPP_CONTENT_SID`; the approved template must have placeholders `{{1}}`, `{{2}}`, and `{{3}}` corresponding to job title, city, and wage.
+- Build command: `pip install -r requirements.txt`
+- Start command: `gunicorn app:app`
 
-PowerShell example for a temporary local test (replace placeholders privately in your own terminal):
+Set the environment variables in the hosting dashboard, not in source code:
 
-```powershell
-$env:TWILIO_ACCOUNT_SID="AC..."
-$env:TWILIO_AUTH_TOKEN="your-token"
-$env:TWILIO_SMS_FROM="+1..."
-$env:TWILIO_WHATSAPP_FROM="whatsapp:+14155238886"
-python app.py
+```text
+DATABASE_URL=<Neon PostgreSQL connection string>
+SECRET_KEY=<long-random-secret>
+SESSION_COOKIE_SECURE=true
 ```
 
-## Deploy online with Render
+Keep `DATABASE_URL` and `SECRET_KEY` private and stable. Render deployments must have `DATABASE_URL` configured; the app intentionally refuses to fall back to temporary SQLite storage on Render.
 
-1. Connect your private GitHub repository in Render. Exclude `.venv`, `.env`, and database files from source control.
-2. In Render, create a **Web Service** and connect the repository. Build command: `pip install -r requirements.txt`; start command: `gunicorn app:app`. The included `render.yaml` is a starting point.
-3. In Render's Environment settings, add the Twilio variables from `.env.example`. Never commit actual credentials.
-4. Set `DATABASE_URL` in Render to the Neon PostgreSQL connection string for the production branch/database. Keep `SECRET_KEY` stable and private. SQLite is intended for local development, not the live service.
-5. Create the first Admin from a trusted local terminal with `DATABASE_URL` set to that exact Neon database, then verify the role/status in Neon SQL Editor. The command refuses to bootstrap into SQLite. Use the interactive password prompts; never put the password in a command, environment variable, or source file.
-6. Log in as Admin, approve a test registration, and verify that an unapproved account cannot log in or call protected API routes. Then test the public HTTPS URL.
+## Tests
 
-**Database and migration note:** the live application uses Neon PostgreSQL when `DATABASE_URL` is configured; SQLite is the local-development fallback. `migrate_sqlite_to_postgres.py` now covers all current application tables and deliberately stops if a target table already contains rows. Do not run it against the currently populated Neon database as a blanket import: review and reconcile existing Admin/Engineer accounts and any overlapping records first. Keep the SQLite backup until each table has been compared. Complete privacy, CSRF, account-recovery, and opt-out controls before using real worker data.
+Run the backend regression suite from the repository root:
 
-## Important limitations
+```powershell
+python -m unittest discover -s tests -v
+python -m unittest test_worker_profiles -v
+```
 
-- Demo worker cards may be fictional. They do not have consent; sending is blocked unless the worker explicitly opted in. Test only with your own number or a person who knowingly consented.
-- This prototype does not yet authenticate employers, prevent unauthorized offer sending, verify worker identities, handle incoming STOP replies automatically, or process delivery-status callbacks. Do not expose it as a production marketplace yet.
-- WhatsApp Sandbox recipients must join the Sandbox. Production WhatsApp requires sender setup and template approval for business-initiated messages. SMS/WhatsApp charges and restrictions may apply.
-- Twilio submission is not proof of delivery. Check the message status in the Twilio Console.
-- BrickWise scan and PlanProof price comparison remain simulations/sample data.
+The GitHub Actions workflow runs these commands on pushes and pull requests to `main`.
 
-## API
+## Useful API routes
 
-- `GET /api/health` — health check
-- `GET/PUT /api/state` — prototype app state
-- `POST /api/work-offers` — attempt an opted-in worker notification
-- `GET /api/work-offers` — recent notification attempts (protect before production)
-- `GET/POST /api/requests` — request records
-- `GET /api/events` — recent API events
+### Authentication
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `GET /api/me`
+- `GET /api/health`
+
+### Workforce and offers
+- `GET /api/worker-profiles`
+- `GET /api/worker/my-profile`
+- `POST /api/worker-profiles`
+- `POST /api/work-offers`
+- `GET /api/my/work-offers`
+- `PATCH /api/my/work-offers/<offer_id>`
+- `GET /api/my/sent-work-offers`
+
+### Notifications
+- `GET /api/notifications`
+- `PATCH /api/notifications/<notification_id>/read`
+
+### SiteSentinel
+- `GET /api/my/site-issues`
+- `POST /api/my/site-issues`
+- `GET /api/admin/site-issues`
+- `PATCH /api/admin/site-issues/<issue_id>`
+
+### Other
+- `GET /api/professional-profiles`
+- `PUT /api/professional-profiles/me`
+- `GET /api/requests` (Admin only)
+- `POST /api/requests`
+- `GET /api/events` (Admin only)
+
+## Known production gaps
+
+BUILDConnect is still an EDI prototype, not a completed commercial marketplace. Before using it for real projects or sensitive personal information, complete a security and privacy review, publish genuine privacy/terms documents, add account recovery and verified contact methods, define data-retention and consent handling, and test all role flows in the deployed environment. A live supplier catalogue, real-time material prices, external messaging, payments, verified reviews at scale, project contracts, and a full project scheduling/daily-log workflow are not implemented by the demonstration modules.
+
+The presence of an API route or a successful GitHub Actions run does not prove that the latest code is deployed or that an external person has been contacted. Verify the active Render deployment and Neon environment before live testing.
