@@ -681,7 +681,9 @@ def list_professional_profiles():
     """List approved Engineer and Supplier accounts in the professional directory."""
     with connect_db() as db:
         rows = db.execute('''SELECT u.id AS user_id, u.name, u.role, p.category, p.city,
-                                    p.specialty, p.experience, p.rate, p.bio, p.created_at
+                                    p.specialty, p.experience, p.rate, p.bio, p.verified, p.created_at,
+                                    (SELECT AVG(r.rating) FROM professional_reviews r
+                                     WHERE r.professional_user_id=u.id AND r.status='approved') AS rating
                              FROM users u
                              JOIN professional_profiles p ON p.user_id=u.id
                              WHERE u.status='approved' AND u.role IN ('Engineer','Supplier')
@@ -697,7 +699,20 @@ def list_professional_profiles():
             'specialty': row['specialty'],
             'rate': row['rate'],
             'bio': row['bio'],
+            'verified': bool(row['verified']),
+            'rating': round(float(row['rating']), 1) if row['rating'] is not None else None,
+            'user_id': row['user_id'],
         })
+    query = str(request.args.get('q', '')).strip().lower()[:100]
+    category = str(request.args.get('category', '')).strip()[:60]
+    city = str(request.args.get('city', '')).strip().lower()[:100]
+    if category:
+        items = [item for item in items if item['category'].lower() == category.lower()]
+    if city:
+        items = [item for item in items if city in item['city'].lower()]
+    if query:
+        items = [item for item in items if any(query in str(item.get(key) or '').lower()
+                 for key in ('name', 'category', 'city', 'specialty', 'bio'))]
     return jsonify(items=items)
 
 
@@ -829,6 +844,11 @@ def apply_for_worker_project(record_id):
                        (row['organization_id'], record_id, g.current_user['id'], message, 'pending', now()))
         except DB_INTEGRITY_ERRORS:
             return jsonify(error='You have already applied to this project.'), 409
+        owner = db.execute('SELECT created_by FROM workspace_records WHERE id=?', (record_id,)).fetchone()
+        if owner and owner['created_by'] != g.current_user['id']:
+            create_user_notification(db, owner['created_by'], 'New worker application',
+                                     g.current_user['name'] + ' applied to ' + str(row['id']) + '.',
+                                     'application', '/')
     return jsonify(ok=True, message='Application submitted to the project owner.'), 201
 
 
@@ -894,6 +914,9 @@ def update_workspace_application(organization_id, application_id):
             'SELECT id, record_id, worker_id, status FROM project_applications WHERE id=? AND organization_id=?',
             (application_id, organization_id)
         ).fetchone()
+        create_user_notification(db, row['worker_id'], 'Application ' + status,
+                                 'Your application status has changed to ' + status + '.',
+                                 'application', '/')
     return jsonify(ok=True, item=dict(row))
 
 
