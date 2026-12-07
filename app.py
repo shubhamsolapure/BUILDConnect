@@ -206,6 +206,13 @@ def init_db():
                           SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
                           WHERE u.role='Worker' AND u.status='approved' AND u.phone IS NOT NULL
                           ON CONFLICT(user_id) DO NOTHING''')
+            worker_profile_columns = {row['column_name'] for row in db.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='worker_profiles'").fetchall()}
+            if 'created_by' in worker_profile_columns:
+                db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
+                              SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.created_by=u.id
+                              WHERE u.role='Worker' AND u.status='approved'
+                              ON CONFLICT(user_id) DO NOTHING''')
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
             db.execute(
                 """INSERT INTO professional_profiles
@@ -319,6 +326,10 @@ def init_db():
         db.execute('''INSERT OR IGNORE INTO worker_profile_links(user_id,profile_id,created_at)
                       SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
                       WHERE u.role='Worker' AND u.status='approved' AND u.phone IS NOT NULL''')
+        if 'created_by' in worker_profile_columns:
+            db.execute('''INSERT OR IGNORE INTO worker_profile_links(user_id,profile_id,created_at)
+                          SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.created_by=u.id
+                          WHERE u.role='Worker' AND u.status='approved' ''')
         profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(professional_profiles)').fetchall()}
         if 'verified' not in profile_columns:
             db.execute("ALTER TABLE professional_profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
