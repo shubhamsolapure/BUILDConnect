@@ -151,6 +151,12 @@ def init_db():
                 city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
                 availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
                 notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS professional_profiles (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE, category TEXT NOT NULL,
+                city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
+                experience INTEGER NOT NULL DEFAULT 0, rate TEXT NOT NULL DEFAULT 'Contact for rates',
+                bio TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_professional_profiles_category ON professional_profiles(category)",
             "CREATE INDEX IF NOT EXISTS idx_worker_profiles_created_at ON worker_profiles(id)",
             "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)",
@@ -169,6 +175,21 @@ def init_db():
             db.execute("ALTER TABLE users ALTER COLUMN email DROP NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
+            db.execute(
+                """INSERT INTO professional_profiles
+                   (user_id,category,city,specialty,experience,rate,bio,created_at,updated_at)
+                   SELECT id,
+                          CASE WHEN role='Engineer' THEN 'Civil Engineer' ELSE 'Material Supplier' END,
+                          'Location not provided',
+                          CASE WHEN role='Engineer' THEN 'Civil engineering and construction consultation'
+                               ELSE 'Construction materials and procurement' END,
+                          0, 'Contact for rates',
+                          CASE WHEN role='Engineer' THEN 'Engineer registered on BUILDConnect. Profile details can be updated.'
+                               ELSE 'Supplier registered on BUILDConnect. Product and service details can be updated.' END,
+                          created_at, created_at
+                   FROM users WHERE role IN ('Engineer','Supplier')
+                   ON CONFLICT(user_id) DO NOTHING"""
+            )
         return
     with connect_db() as db:
         db.execute('''CREATE TABLE IF NOT EXISTS auth_attempts (
@@ -230,6 +251,26 @@ def init_db():
             city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
             availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
             notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS professional_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL UNIQUE, category TEXT NOT NULL,
+            city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
+            experience INTEGER NOT NULL DEFAULT 0, rate TEXT NOT NULL DEFAULT 'Contact for rates',
+            bio TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_professional_profiles_category ON professional_profiles(category)')
+        db.execute(
+            """INSERT OR IGNORE INTO professional_profiles
+               (user_id,category,city,specialty,experience,rate,bio,created_at,updated_at)
+               SELECT id,
+                      CASE WHEN role='Engineer' THEN 'Civil Engineer' ELSE 'Material Supplier' END,
+                      'Location not provided',
+                      CASE WHEN role='Engineer' THEN 'Civil engineering and construction consultation'
+                           ELSE 'Construction materials and procurement' END,
+                      0, 'Contact for rates',
+                      CASE WHEN role='Engineer' THEN 'Engineer registered on BUILDConnect. Profile details can be updated.'
+                           ELSE 'Supplier registered on BUILDConnect. Product and service details can be updated.' END,
+                      created_at, created_at
+               FROM users WHERE role IN ('Engineer','Supplier')"""
+        )
         db.execute('CREATE INDEX IF NOT EXISTS idx_worker_profiles_created_at ON worker_profiles(id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_project_applications_org_record ON project_applications(organization_id, record_id)')
@@ -287,6 +328,8 @@ def register():
     registration_method = str(data.get('registration_method', '')).strip().lower()
     password = data.get('password', '')
     role = str(data.get('role', 'Homeowner')).strip().title()
+    professional_city = str(data.get('professional_city', '')).strip()[:100] or 'Location not provided'
+    professional_specialty = str(data.get('professional_specialty', '')).strip()[:120]
     allowed_roles = {'Homeowner', 'Engineer', 'Contractor', 'Worker', 'Supplier'}
     valid_email = bool(email and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email))
     if not name:
@@ -311,6 +354,8 @@ def register():
         return jsonify(error='Password must be at least 10 characters long.'), 400
     if role not in allowed_roles:
         return jsonify(error='Choose a valid account role.'), 400
+    if role in {'Engineer', 'Supplier'} and professional_city == 'Location not provided':
+        return jsonify(error='Enter your city so your professional directory profile has a location.'), 400
     try:
         with connect_db() as db:
             cur = db.execute(
@@ -318,6 +363,24 @@ def register():
                 (name, email, phone, generate_password_hash(password), role, 'pending', now())
             )
             user_id = cur.fetchone()['id']
+            if role in {'Engineer', 'Supplier'}:
+                category = 'Civil Engineer' if role == 'Engineer' else 'Material Supplier'
+                default_specialty = (
+                    'Civil engineering and construction consultation'
+                    if role == 'Engineer' else 'Construction materials and procurement'
+                )
+                default_bio = (
+                    'Engineer registered on BUILDConnect. Contact for professional services.'
+                    if role == 'Engineer' else 'Supplier registered on BUILDConnect. Contact for material availability and quotations.'
+                )
+                stamp = now()
+                db.execute(
+                    '''INSERT INTO professional_profiles
+                       (user_id,category,city,specialty,experience,rate,bio,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO NOTHING''',
+                    (user_id, category, professional_city, professional_specialty or default_specialty,
+                     0, 'Contact for rates', default_bio, stamp, stamp)
+                )
             row = db.execute('SELECT id,name,email,phone,role FROM users WHERE id=?', (user_id,)).fetchone()
     except DB_INTEGRITY_ERRORS:
         return jsonify(error='An account with this email or mobile number already exists. Please log in.'), 409
@@ -573,6 +636,32 @@ def list_worker_profiles():
         item['notifyChannel'] = item.pop('notify_channel')
         item['notifyConsent'] = bool(item.pop('notify_consent'))
         items.append(item)
+    return jsonify(items=items)
+
+
+@app.get('/api/professional-profiles')
+@login_required
+def list_professional_profiles():
+    """List approved Engineer and Supplier accounts in the professional directory."""
+    with connect_db() as db:
+        rows = db.execute('''SELECT u.id AS user_id, u.name, u.role, p.category, p.city,
+                                    p.specialty, p.experience, p.rate, p.bio, p.created_at
+                             FROM users u
+                             JOIN professional_profiles p ON p.user_id=u.id
+                             WHERE u.status='approved' AND u.role IN ('Engineer','Supplier')
+                             ORDER BY p.created_at DESC, u.name COLLATE NOCASE''').fetchall()
+    items = []
+    for row in rows:
+        items.append({
+            'id': 'account-' + str(row['user_id']),
+            'name': row['name'],
+            'category': row['category'],
+            'city': row['city'],
+            'exp': row['experience'],
+            'specialty': row['specialty'],
+            'rate': row['rate'],
+            'bio': row['bio'],
+        })
     return jsonify(items=items)
 
 
