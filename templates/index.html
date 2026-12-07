@@ -1791,8 +1791,17 @@
                 }).then(data => {
                     const profiles = Array.isArray(data.items) ? data.items : [];
                     setWorkers(current => {
-                        const existing = new Set(current.map(worker => String(worker.id)));
-                        return [...profiles.filter(worker => !existing.has(String(worker.id))), ...current];
+                        const merged = [...profiles, ...current];
+                        const seen = new Set();
+                        return merged.filter(worker => {
+                            const userKey = worker.user_id ? 'user:' + String(worker.user_id) : '';
+                            const phoneKey = worker.phone ? 'phone:' + String(worker.phone).replace(/\\D/g, '').slice(-10) : '';
+                            const nameCityKey = 'person:' + String(worker.name || '').trim().toLowerCase() + ':' + String(worker.city || '').trim().toLowerCase();
+                            const key = userKey || phoneKey || nameCityKey;
+                            if (seen.has(key)) return false;
+                            seen.add(key);
+                            return true;
+                        });
                     });
                 }).catch(error => console.error('Worker profile load failed:', error));
             }, [setWorkers]);
@@ -1832,8 +1841,6 @@
                 wage: 800,
                 teamSize: 1,
                 availability: 'Immediate',
-                notifyChannel: 'sms',
-                notifyConsent: false
             });
 
             // Handle New Registration
@@ -1854,8 +1861,7 @@
                         body: JSON.stringify({
                             name: regForm.fullName, phone: regForm.phone, trade: regForm.trade,
                             skills: regForm.skills, exp: regForm.exp, city: regForm.city, wage: regForm.wage,
-                            teamSize: regForm.teamSize, availability: regForm.availability,
-                            notifyChannel: regForm.notifyChannel, notifyConsent: Boolean(regForm.notifyConsent)
+                            teamSize: regForm.teamSize, availability: regForm.availability
                         })
                     });
                     const data = await response.json();
@@ -1863,7 +1869,7 @@
                     const profile = data.item;
                     setWorkers(current => [profile, ...current.filter(worker => String(worker.id) !== String(profile.id))]);
                     showToast(data.message || 'Worker profile saved successfully.');
-                    setRegForm({fullName:'', phone:'', trade:'Masonry', skills:'', exp:5, city:'Pune', wage:800, teamSize:1, availability:'Immediate', notifyChannel:'sms', notifyConsent:false});
+                    setRegForm({fullName:'', phone:'', trade:'Masonry', skills:'', exp:5, city:'Pune', wage:800, teamSize:1, availability:'Immediate'});
                     setSubTab('find');
                 } catch (error) {
                     setRegistrationError(error.message || 'Could not save worker profile. Please try again.');
@@ -1994,34 +2000,24 @@
                                         </div>
 
                                         <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                                            {canInviteWorkers && w.user_id && <div className="flex flex-col gap-2">
-                                                <label className="text-[11px] font-semibold text-slate-500">Invite this account to a project</label>
-                                                <select value={projectChoiceByWorker[w.user_id] || ''} onChange={e=>setProjectChoiceByWorker(current=>({...current,[w.user_id]:e.target.value}))} disabled={!canInviteInWorkspace || !selectedOrganizationId || assignableProjects.length === 0} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-950">
-                                                    <option value="">{!selectedOrganizationId ? 'Create a workspace first' : !canInviteInWorkspace ? 'Owner, admin or editor access required' : assignableProjects.length ? 'Select your project' : 'No projects in selected workspace'}</option>
-                                                    {assignableProjects.map(project => <option key={project.id} value={String(project.id)}>{project.title}</option>)}
-                                                </select>
-                                                <button type="button" disabled={!projectChoiceByWorker[w.user_id] || !canInviteInWorkspace || !selectedOrganizationId || invitingWorkerId === w.user_id} onClick={() => inviteWorkerToProject(w)} className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{invitingWorkerId === w.user_id ? 'Sending invitation…' : 'Invite to project'}</button>
-                                            </div>}
-                                            {w.profile_complete !== false && <button
+                                            {canInviteWorkers && w.user_id && <button
+                                                type="button"
                                                 onClick={async () => {
-                                                    if (!w.notifyConsent) { showToast(`${w.name} has not opted in to SMS/WhatsApp work offers.`); return; }
                                                     const jobTitle = window.prompt('Work title (e.g. Masonry for house construction):');
-                                                    if (!jobTitle) return;
-                                                    const city = window.prompt('Work location / city:', w.city || 'Pune');
-                                                    if (!city) return;
-                                                    const wage = window.prompt('Daily wage in INR:', String(w.wage || 800));
-                                                    if (!wage) return;
+                                                    if (!jobTitle || !jobTitle.trim()) return;
+                                                    const city = window.prompt('Work location / city:', w.city || '');
+                                                    if (!city || !city.trim()) return;
+                                                    const wage = window.prompt('Daily wage in INR:', String(w.wage || ''));
+                                                    if (wage === null || !String(wage).trim()) return;
                                                     try {
-                                                        const response = await fetch('/api/work-offers', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({workerId:w.id, offer:{jobTitle, city, wage}})});
+                                                        const response = await fetch('/api/work-offers', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({workerId:w.id, offer:{jobTitle:jobTitle.trim(), city:city.trim(), wage:String(wage).trim()}})});
                                                         const result = await response.json();
-                                                        if (!response.ok) throw new Error(result.error || 'Notification failed.');
-                                                        showToast(`Notification submitted to Twilio for ${w.name}. Provider status: ${result.status}.`);
-                                                    } catch (err) { showToast(`Offer not sent: ${err.message}`); }
+                                                        if (!response.ok) throw new Error(result.error || 'Could not send offer.');
+                                                        showToast('Work offer saved and added to ' + w.name + '\'s BUILDConnect notifications.');
+                                                    } catch (err) { showToast('Offer not sent: ' + err.message); }
                                                 }}
                                                 className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
-                                            >
-                                                Send SMS / WhatsApp Offer
-                                            </button>}
+                                            >Send Offer</button>}
                                             {canInviteWorkers && !w.user_id && <p className="text-[11px] text-slate-500">This legacy profile has no linked Worker login, so in-app project invitations are unavailable.</p>}
                                         </div>
                                     </div>
@@ -2110,18 +2106,7 @@
                                     />
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block font-medium mb-1">Work-offer notification method</label>
-                                        <select value={regForm.notifyChannel} onChange={(e) => setRegForm({...regForm, notifyChannel: e.target.value})} className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                                            <option value="sms">SMS</option><option value="whatsapp">WhatsApp</option>
-                                        </select>
-                                    </div>
-                                    <label className="flex items-start gap-2 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
-                                        <input type="checkbox" checked={regForm.notifyConsent} onChange={(e) => setRegForm({...regForm, notifyConsent: e.target.checked})} className="mt-0.5" />
-                                        <span>I agree to receive construction work-offer notifications by my selected method. I can opt out later.</span>
-                                    </label>
-                                </div>
+
 
                                 <button 
                                     type="submit"
