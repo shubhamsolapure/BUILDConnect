@@ -169,6 +169,12 @@ def init_db():
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, title TEXT NOT NULL,
                 body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
                 is_read BOOLEAN NOT NULL DEFAULT FALSE, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS site_issues (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Other',
+                site_location TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT 'Medium',
+                status TEXT NOT NULL DEFAULT 'reported', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_site_issues_user ON site_issues(user_id, id)",
             """CREATE TABLE IF NOT EXISTS project_assignments (
                 id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL, project_record_id BIGINT NOT NULL,
                 assignee_user_id BIGINT NOT NULL, assigned_by BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -315,6 +321,12 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL,
             body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
             is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS site_issues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Other',
+            site_location TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT 'Medium',
+            status TEXT NOT NULL DEFAULT 'reported', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_site_issues_user ON site_issues(user_id, id)')
         db.execute('''CREATE TABLE IF NOT EXISTS project_assignments (
             id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL, project_record_id INTEGER NOT NULL,
             assignee_user_id INTEGER NOT NULL, assigned_by INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -1624,6 +1636,99 @@ def list_events():
     with connect_db() as db:
         rows = db.execute('SELECT id,event,payload,created_at FROM api_events ORDER BY id DESC LIMIT 50').fetchall()
     return jsonify(items=[{**dict(r), 'payload': json.loads(r['payload'])} for r in rows])
+
+
+SITE_ISSUE_ROLES = {'Homeowner', 'Contractor', 'Engineer'}
+
+
+@app.get('/api/my/site-issues')
+@login_required
+def list_my_site_issues():
+    if g.current_user['role'] not in SITE_ISSUE_ROLES:
+        return jsonify(error='Site issue reports are available to Homeowner, Contractor, and Engineer accounts.'), 403
+    with connect_db() as db:
+        rows = db.execute('''SELECT id,title,description,category,site_location,priority,status,created_at,updated_at
+                             FROM site_issues WHERE user_id=? ORDER BY id DESC LIMIT 100''',
+                          (g.current_user['id'],)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/my/site-issues')
+@login_required
+def create_my_site_issue():
+    if g.current_user['role'] not in SITE_ISSUE_ROLES:
+        return jsonify(error='Site issue reports are available to Homeowner, Contractor, and Engineer accounts.'), 403
+    data = request.get_json(silent=True) or {}
+    title = str(data.get('title', '')).strip()[:150]
+    description = str(data.get('description', '')).strip()[:2000]
+    category = str(data.get('category', 'Other')).strip()[:60]
+    site_location = str(data.get('site_location', '')).strip()[:160]
+    priority = str(data.get('priority', 'Medium')).strip().title()
+    allowed_priorities = {'Low', 'Medium', 'High'}
+    allowed_categories = {'Cracks', 'Water seepage', 'Workmanship', 'Electrical / plumbing', 'Safety concern', 'Other'}
+    if not title:
+        return jsonify(error='Enter a short title for the site issue.'), 400
+    if priority not in allowed_priorities:
+        return jsonify(error='Choose Low, Medium, or High priority.'), 400
+    if category not in allowed_categories:
+        return jsonify(error='Choose a valid issue category.'), 400
+    stamp = now()
+    with connect_db() as db:
+        cur = db.execute('''INSERT INTO site_issues
+                            (user_id,title,description,category,site_location,priority,status,created_at,updated_at)
+                            VALUES(?,?,?,?,?,?,'reported',?,?) RETURNING id''',
+                         (g.current_user['id'], title, description, category, site_location, priority, stamp, stamp))
+        issue_id = cur.fetchone()['id']
+        message = f'{g.current_user["name"]} reported a {priority.lower()} priority site issue: {title}. Category: {category}. Location: {site_location or "Not provided"}.'
+        admins = db.execute("SELECT id FROM users WHERE role='Admin' AND status='approved'").fetchall()
+        for admin in admins:
+            create_user_notification(db, admin['id'], 'New site issue report', message,
+                                     kind='site_issue_report', link='/sentinel')
+        db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
+                   ('site_issue_reported', json.dumps({'issue_id': issue_id, 'user_id': g.current_user['id']}), stamp))
+        row = db.execute('''SELECT id,title,description,category,site_location,priority,status,created_at,updated_at
+                            FROM site_issues WHERE id=? AND user_id=?''',
+                         (issue_id, g.current_user['id'])).fetchone()
+    return jsonify(ok=True, item=dict(row), message='Site issue saved. The Admin team has been notified in BUILDConnect.'), 201
+
+
+@app.get('/api/admin/site-issues')
+@login_required
+def list_admin_site_issues():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        rows = db.execute('''SELECT i.id,i.user_id,i.title,i.description,i.category,i.site_location,
+                                    i.priority,i.status,i.created_at,i.updated_at,u.name AS reporter_name
+                             FROM site_issues i JOIN users u ON u.id=i.user_id
+                             ORDER BY i.id DESC LIMIT 200''').fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.patch('/api/admin/site-issues/<int:issue_id>')
+@login_required
+def update_admin_site_issue(issue_id):
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    data = request.get_json(silent=True) or {}
+    status = str(data.get('status', '')).strip().lower()
+    allowed_statuses = {'reviewing', 'resolved', 'rejected'}
+    if status not in allowed_statuses:
+        return jsonify(error='Choose reviewing, resolved, or rejected.'), 400
+    stamp = now()
+    with connect_db() as db:
+        issue = db.execute('SELECT id,user_id,title FROM site_issues WHERE id=?', (issue_id,)).fetchone()
+        if not issue:
+            return jsonify(error='Site issue report was not found.'), 404
+        db.execute('UPDATE site_issues SET status=?,updated_at=? WHERE id=?',
+                   (status, stamp, issue_id))
+        create_user_notification(db, issue['user_id'], 'Site issue update',
+                                 f'Your report "{issue["title"]}" is now marked {status}.',
+                                 kind='site_issue_update', link='/sentinel')
+        db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
+                   ('site_issue_status_updated', json.dumps({'issue_id': issue_id, 'admin_user_id': g.current_user['id'], 'status': status}), stamp))
+    return jsonify(ok=True, status=status, message='Site issue status updated and the reporter has been notified.')
+
 
 
 
