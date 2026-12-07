@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#102A43">
+  <title>You're offline — BUILDConnect</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f1f5f9;color:#102a43;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+    main{max-width:440px;text-align:center;background:#fff;border:1px solid #dbe4ee;border-radius:22px;padding:36px 28px;box-shadow:0 18px 50px #102a4314}
+    img{width:84px;height:84px}h1{font-size:1.55rem;margin:20px 0 10px}p{color:#526579;line-height:1.65}
+    button{border:0;border-radius:10px;background:#102a43;color:#fff;padding:12px 20px;font-weight:700;cursor:pointer}
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/buildconnect-icon.svg" alt="BUILDConnect icon">
+    <h1>You're offline</h1>
+    <p>BUILDConnect needs an internet connection to load accounts, worker profiles, offers and project updates. Reconnect to the internet and try again.</p>
+    <button type="button" onclick="window.location.reload()">Try again</button>
+  </main>
+</body>
+</html>
