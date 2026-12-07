@@ -103,6 +103,11 @@ class SecurityRegressionTests(unittest.TestCase):
             row = db.execute("SELECT status FROM users WHERE id=?", (pending_id,)).fetchone()
         self.assertEqual(row["status"], "pending")
 
+    def test_admin_bootstrap_refuses_local_sqlite_database(self):
+        self.assertFalse(buildconnect.USE_POSTGRES)
+        with self.assertRaisesRegex(SystemExit, "requires DATABASE_URL"):
+            buildconnect.create_first_admin()
+
     def test_pending_account_cannot_log_in(self):
         self.create_user("pending@example.test", "Worker", "pending")
         response = self.client.post(
