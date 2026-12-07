@@ -29,6 +29,7 @@ TABLES = (
     "organizations",
     "organization_members",
     "worker_profiles",
+    "professional_profiles",
     "workspace_records",
     "project_applications",
     "app_state",
@@ -41,6 +42,7 @@ SERIAL_TABLES = (
     "users",
     "organizations",
     "worker_profiles",
+    "professional_profiles",
     "workspace_records",
     "project_applications",
     "requests",
@@ -129,9 +131,19 @@ def main() -> None:
                         f"Verification failed for {table}: expected {expected} rows, found {actual}."
                     )
 
+        # Re-run the idempotent schema initializer after copying users. It
+        # creates directory profiles for migrated Engineer/Supplier accounts
+        # when the source SQLite database predates the professional_profiles table.
+        app.init_db()
+        with app.connect_db() as target:
+            professional_count = target.execute(
+                "SELECT COUNT(*) AS n FROM professional_profiles"
+            ).fetchone()["n"]
+
         print("Migration completed and row counts verified:")
         for table, count in copied.items():
             print(f"  {table}: {count} rows")
+        print(f"  professional_profiles: {professional_count} rows present after account backfill")
         print("No passwords or password hashes were printed.")
     finally:
         source.close()
