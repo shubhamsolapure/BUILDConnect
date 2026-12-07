@@ -1074,6 +1074,7 @@
                     {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
                     {authUser.role === 'Admin' && <AdminTrustPanel showToast={showToast} />}
                     {authUser.role === 'Admin' && <AdminSiteIssuesPanel showToast={showToast} />}
+                    {authUser.role === 'Admin' && <AdminRequestsPanel />}
                     {['Engineer','Supplier'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">My project assignments</h2><p className="text-sm text-slate-500">Invitations from homeowners and contractors appear here.</p></div><button onClick={() => fetch('/api/my/assignments').then(r => r.json()).then(d => setWorkerAssignments(Array.isArray(d.items) ? d.items : []))} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{workerAssignments.length === 0 ? <p className="mt-3 text-sm text-slate-500">No project invitations yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerAssignments.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.project_title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Invited by {item.assigned_by_name} · {item.status}</p>{item.message && <p className="mt-1 text-sm">{item.message}</p>}</div>{item.status === 'pending' && <div className="flex gap-2"><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'accepted'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not accept assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'accepted'} : x)); showToast('Project assignment accepted.'); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept</button><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'declined'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not decline assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'declined'} : x)); showToast('Project assignment declined.'); }} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div>}</div>)}</div>}</div></section>}
 
 
@@ -1529,6 +1530,30 @@
             </section>;
         }
 
+        function AdminRequestsPanel() {
+            const [items, setItems] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [error, setError] = useState('');
+            const refresh = async () => {
+                setLoading(true); setError('');
+                try {
+                    const response = await fetch('/api/requests', {headers:{'Accept':'application/json'}});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not load recorded enquiries.');
+                    setItems(Array.isArray(data.items) ? data.items : []);
+                } catch (loadError) { setError(loadError.message || 'Could not load enquiries.'); }
+                finally { setLoading(false); }
+            };
+            useEffect(() => { refresh(); }, []);
+            return <section className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Recorded enquiries</h2><p className="mt-1 text-xs text-slate-500">Saved requests from directories and demonstration marketplaces. These records do not mean a supplier or professional was contacted.</p></div><button type="button" onClick={refresh} disabled={loading} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">Refresh</button></div>
+                    {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+                    {loading ? <p className="mt-3 text-sm text-slate-500">Loading enquiries…</p> : items.length === 0 ? <p className="mt-3 text-sm text-slate-500">No enquiries recorded yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{items.map(item => <article key={item.id} className="py-3"><p className="text-sm font-semibold">{item.kind.replaceAll('_',' ')} · {item.target}</p><p className="mt-1 text-[10px] text-slate-400">{item.created_at ? new Date(item.created_at).toLocaleString() : ''}</p><pre className="mt-2 whitespace-pre-wrap break-words font-sans text-xs text-slate-600 dark:text-slate-300">{JSON.stringify(item.details, null, 2)}</pre></article>)}</div>}
+                </div>
+            </section>;
+        }
+
         // ==========================================
         // 1. DASHBOARD / HOMEPAGE MODULE
         // ==========================================
@@ -1573,7 +1598,7 @@
                                 Your Dream Home.<br/>Smarter Planning. Less Waste.
                             </h1>
                             <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-                                Estimate construction budgets, recruit verified skilled workers, compare raw material prices, detect waste, and harvest rainwater—all under one unified platform.
+                                Estimate construction budgets, browse registered workers and professionals, and explore construction planning and sustainability tools in one platform.
                             </p>
                             
                             {/* Quick Launch Buttons */}
@@ -2368,6 +2393,7 @@
             const [searchText, setSearchText] = useState('');
             const [cityFilter, setCityFilter] = useState('');
             const [registeredProfessionals, setRegisteredProfessionals] = useState([]);
+            const [requestingProfessionalId, setRequestingProfessionalId] = useState(null);
             const [directoryLoading, setDirectoryLoading] = useState(true);
             const [directoryError, setDirectoryError] = useState('');
             const [editing, setEditing] = useState(false);
@@ -2464,7 +2490,7 @@
                                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">{p.bio}</p>
                                     <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 text-xs dark:bg-slate-800"><span className="text-slate-500">Rate / pricing:</span><span className="font-bold text-emerald-600">{p.rate}</span></div>
                                 </div>
-                                <button onClick={async () => {try {const response=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'quotation_request',target:p.name,details:{category:p.category||''}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save request.');showToast(data.message||('Quotation request saved for '+p.name+'.'));}catch(e){showToast(e.message||'Could not save request.');}}} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-emerald-600">Request Quotation</button>
+                                <button type="button" disabled={requestingProfessionalId === p.user_id} onClick={async () => {setRequestingProfessionalId(p.user_id || p.id);try {const response=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'professional_enquiry',target:p.name,details:{category:p.category||'',city:p.city||'',specialty:p.specialty||''}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not record this enquiry.');showToast('Enquiry recorded for Admin follow-up. '+p.name+' has not been notified.');}catch(e){showToast(e.message||'Could not record this enquiry.');}finally{setRequestingProfessionalId(null);}}} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 dark:bg-emerald-600">{requestingProfessionalId === (p.user_id || p.id) ? 'Recording…' : 'Record enquiry'}</button>
                                 {p.user_id && ['Homeowner','Contractor'].includes(authUser?.role) && <button type="button" onClick={async () => {
                                     const projectId = window.prompt('Enter the ID of your completed BUILDConnect project that lists this professional as assigned:');
                                     if (!projectId) return;
@@ -2490,6 +2516,25 @@
         // 5. MATERIAL PRICE COMPARISON
         // ==========================================
         function MaterialPriceModule({ showToast }) {
+            const [requestingId, setRequestingId] = useState(null);
+            const requestQuote = async (material) => {
+                setRequestingId(material.id);
+                try {
+                    const response = await fetch('/api/requests', {
+                        method:'POST',
+                        headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({
+                            kind:'material_quote_enquiry',
+                            target:material.supplier,
+                            details:{material:material.name, sample_reference_price:material.price, unit:material.unit, city:material.city}
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not record this enquiry.');
+                    showToast('Enquiry recorded for Admin follow-up. The sample supplier has not been contacted.');
+                } catch (error) { showToast(error.message || 'Could not record this enquiry.'); }
+                finally { setRequestingId(null); }
+            };
             return (
                 <div className="space-y-6">
                     <div>
@@ -2498,7 +2543,7 @@
                             <span>Construction Material Price Comparison</span>
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Compare live sample rates across verified regional suppliers and kilns.
+                            Illustrative reference rates only. These are not live quotes, verified supplier inventory, or guaranteed prices.
                         </p>
                     </div>
 
@@ -2511,16 +2556,14 @@
                                     <div className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
                                         ₹{m.price} <span className="text-xs text-slate-400 font-normal">/ {m.unit}</span>
                                     </div>
+                                    <span className="inline-flex w-fit rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">Sample reference price</span>
                                     <div className="text-xs text-slate-500 space-y-0.5">
-                                        <div>Supplier: <strong>{m.supplier}</strong></div>
+                                        <div>Sample supplier name: <strong>{m.supplier}</strong></div>
                                         <div>Min Order: {m.minOrder} units</div>
                                     </div>
                                 </div>
-                                <button 
-                                    onClick={() => showToast(`Added ${m.name} to Project Material Cart`)}
-                                    className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500 hover:text-navy-950 text-slate-700 dark:text-slate-200 text-xs py-2 rounded-lg font-semibold transition"
-                                >
-                                    Add to Project Order
+                                <button type="button" disabled={requestingId === m.id} onClick={() => requestQuote(m)} className="w-full rounded-lg bg-slate-100 py-2 text-xs font-semibold text-slate-700 transition hover:bg-emerald-500 hover:text-navy-950 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-200">
+                                    {requestingId === m.id ? 'Recording…' : 'Record material enquiry'}
                                 </button>
                             </div>
                         ))}
@@ -2567,7 +2610,7 @@
                             <span>BrickWise — Construction Waste Scan & Reuse</span>
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Upload site photos to identify reusable debris, estimate monetary value, and prevent environmental dumping.
+                            Demonstration only. This screen does not upload or analyse a photo; the displayed scan result is simulated.
                         </p>
                     </div>
 
@@ -2642,7 +2685,7 @@
                                 <span>MaterialLoop — Surplus Material Exchange</span>
                             </h2>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                Peer-to-peer marketplace connecting construction sites to buy and sell excess leftover materials.
+                                Demonstration listings only. Seller identities, quantities and prices are not verified live inventory.
                             </p>
                         </div>
                     </div>
@@ -2653,7 +2696,7 @@
                                 <img src={s.image} alt={s.title} className="w-full h-40 object-cover" />
                                 <div className="p-4 space-y-3">
                                     <div>
-                                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded">{s.category}</span>
+                                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded">{s.category}</span><span className="ml-2 text-[10px] font-semibold text-amber-700">Sample listing</span>
                                         <h3 className="font-bold text-sm mt-1">{s.title}</h3>
                                         <span className="text-xs text-slate-400 block">{s.location}</span>
                                     </div>
@@ -2667,12 +2710,7 @@
                                             <span className="font-bold text-slate-700 dark:text-slate-200">{s.qty}</span>
                                         </div>
                                     </div>
-                                    <button 
-                                        onClick={async () => { try { const response = await fetch('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'seller_contact', target:s.seller, details:{phone:s.phone, listing:s.title || s.name || ''}})}); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not save request.'); showToast(data.message || ('Contact request recorded for ' + s.seller + '. No SMS or call was sent.')); } catch(e) { showToast(e.message || 'Could not save request. Check backend connection.'); } }}
-                                        className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
-                                    >
-                                        Contact Seller ({s.phone})
-                                    </button>
+                                    <button type="button" onClick={async () => {try {const response=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'surplus_listing_interest',target:s.seller,details:{listing:s.title || s.name || '',location:s.location || '',quantity:s.qty || ''}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not record interest.');showToast('Interest recorded for Admin follow-up. The sample seller has not been notified.');}catch(e){showToast(e.message||'Could not record interest.');}}} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-emerald-600">Register interest</button>
                                 </div>
                             </div>
                         ))}
@@ -2807,7 +2845,8 @@
                     </div>
 
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                        <h3 className="font-bold text-sm">Sample Quotation Audit Analysis</h3>
+                        <h3 className="font-bold text-sm">Illustrative quotation audit example</h3>
+                        <p className="text-xs text-amber-700">These sample figures are not current market benchmarks and do not constitute a live quote or professional audit.</p>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs border-collapse">
                                 <thead>
