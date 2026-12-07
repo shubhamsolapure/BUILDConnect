@@ -198,6 +198,8 @@ def init_db():
             db.execute("ALTER TABLE users ALTER COLUMN email DROP NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
             db.execute("ALTER TABLE professional_profiles ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE")
+            # Older deployments created worker_profiles before account linkage was added.
+            db.execute("ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS created_by BIGINT")
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
             db.execute(
                 """INSERT INTO professional_profiles
@@ -303,6 +305,9 @@ def init_db():
             created_at TEXT NOT NULL)''')
         db.execute('CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, id)')
         db.execute('CREATE INDEX IF NOT EXISTS idx_professional_reviews_profile_status ON professional_reviews(professional_user_id, status)')
+        worker_profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(worker_profiles)').fetchall()}
+        if 'created_by' not in worker_profile_columns:
+            db.execute('ALTER TABLE worker_profiles ADD COLUMN created_by INTEGER')
         profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(professional_profiles)').fetchall()}
         if 'verified' not in profile_columns:
             db.execute("ALTER TABLE professional_profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
