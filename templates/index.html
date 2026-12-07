@@ -946,9 +946,9 @@
                                 </div>
 
                                 <div className="relative">
-                                    <button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-label="Notifications" aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 p-2 text-slate-200 hover:bg-navy-700">
-                                        <i data-lucide="bell" className="h-4 w-4"></i>
-                                        {unreadNotifications > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold text-white">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}
+                                    <button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : 'Notifications'} aria-expanded={notificationsOpen} className="relative inline-flex items-center gap-2 rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-navy-700">
+                                        <span>Notifications</span>
+                                        {unreadNotifications > 0 && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-500"></span>}
                                     </button>
                                     {notificationsOpen && <div className="absolute right-0 top-full z-[110] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                                         <div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><span className="text-xs text-slate-500">{unreadNotifications} unread</span></div>
