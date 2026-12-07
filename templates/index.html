@@ -189,6 +189,7 @@
             const [authNotice, setAuthNotice] = useState('');
             const [pendingUsers, setPendingUsers] = useState([]);
             const [approvalError, setApprovalError] = useState('');
+            const [approvalNotice, setApprovalNotice] = useState('');
 
             useEffect(() => {
                 fetch('/api/me').then(r => r.json()).then(data => {
@@ -253,11 +254,14 @@
             }, [authUser]);
 
             const approveAccount = async (id) => {
+                setApprovalError('');
+                setApprovalNotice('');
                 try {
                     const response = await fetch(`/api/admin/users/${id}/approve`, {method:'POST'});
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Approval failed.');
                     setPendingUsers(users => users.filter(user => user.id !== id));
+                    setApprovalNotice(data.message || 'Account approved successfully. The user can now log in.');
                 } catch (e) { setApprovalError(e.message); }
             };
 
@@ -610,25 +614,53 @@
             };
 
 
-            // Load and persist application data through the Flask backend (SQLite).
+            // Load and persist application data through the configured database
+            // (Neon PostgreSQL in production; SQLite is for local development).
             const [serverReady, setServerReady] = useState(false);
             useEffect(() => {
                 if (!authUser) { setServerReady(false); return; }
-                fetch('/api/state').then(r => { if (!r.ok) throw new Error('Could not load saved state.'); return r.json(); }).then(data => {
-                    if (data && data.initialized) {
-                        setProjects(data.projects || INITIAL_PROJECTS);
-                        setWorkers(data.workers || INITIAL_WORKERS);
-                        setSurplus(data.surplus || INITIAL_SURPLUS);
-                        setIssues(data.issues || INITIAL_ISSUES);
-                    } else if (authUser.role === 'Admin') {
-                        return fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})});
+                let cancelled = false;
+                setServerReady(false);
+                const loadSavedState = async () => {
+                    try {
+                        const response = await fetch('/api/state');
+                        if (!response.ok) throw new Error('Could not load saved state (' + response.status + ').');
+                        const data = await response.json();
+                        if (data && data.initialized) {
+                            setProjects(data.projects || INITIAL_PROJECTS);
+                            setWorkers(data.workers || INITIAL_WORKERS);
+                            setSurplus(data.surplus || INITIAL_SURPLUS);
+                            setIssues(data.issues || INITIAL_ISSUES);
+                        } else if (authUser.role === 'Admin') {
+                            const initializeResponse = await fetch('/api/state', {
+                                method:'PUT',
+                                headers:{'Content-Type':'application/json'},
+                                body:JSON.stringify({projects, workers, surplus, issues})
+                            });
+                            if (!initializeResponse.ok) throw new Error('Could not initialize saved application data.');
+                        }
+                        if (!cancelled) setServerReady(true);
+                    } catch (err) {
+                        console.error('Backend load failed:', err);
+                        if (!cancelled) {
+                            setServerReady(false);
+                            setToastMessage('Saved data could not be loaded. Changes are not being saved.');
+                        }
                     }
-                }).catch(err => console.error('Backend load failed:', err)).finally(() => setServerReady(true));
+                };
+                loadSavedState();
+                return () => { cancelled = true; };
             }, [authUser]);
             useEffect(() => {
                 if (!authUser || authUser.role !== 'Admin' || !serverReady) return;
                 fetch('/api/state', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projects, workers, surplus, issues})})
-                    .catch(err => console.error('Backend save failed:', err));
+                    .then(response => {
+                        if (!response.ok) throw new Error('Backend rejected the save (' + response.status + ').');
+                    })
+                    .catch(err => {
+                        console.error('Backend save failed:', err);
+                        setToastMessage('Your latest changes could not be saved. Check the connection before continuing.');
+                    });
             }, [projects, workers, surplus, issues, serverReady, authUser]);
 
             // Dark Mode toggle side effect
@@ -805,7 +837,7 @@
                         </div>
                     )}
 
-                    {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
+                    {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
 
                     {/* TOP NAVBAR */}
                     <header className="sticky top-0 z-40 bg-navy-900 text-white border-b border-navy-800 shadow-md">
@@ -1906,7 +1938,7 @@
                                     </div>
                                 </div>
                                 <button 
-                                    onClick={async () => { try { await fetch('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'quotation_request', target:p.name, details:{category:p.category || ''}})}); showToast(`Quotation request saved for ${p.name}.`); } catch(e) { showToast('Could not save request. Check backend connection.'); } }}
+                                    onClick={async () => { try { const response = await fetch('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'quotation_request', target:p.name, details:{category:p.category || ''}})}); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not save request.'); showToast(data.message || ('Quotation request saved for ' + p.name + '.')); } catch(e) { showToast(e.message || 'Could not save request. Check backend connection.'); } }}
                                     className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2.5 rounded-lg font-semibold hover:opacity-90 transition"
                                 >
                                     Request Quotation
@@ -2100,7 +2132,7 @@
                                         </div>
                                     </div>
                                     <button 
-                                        onClick={async () => { try { await fetch('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'seller_contact', target:s.seller, details:{phone:s.phone, listing:s.title || s.name || ''}})}); showToast(`Contact request recorded for ${s.seller}. Demo app does not send SMS/calls.`); } catch(e) { showToast('Could not save request. Check backend connection.'); } }}
+                                        onClick={async () => { try { const response = await fetch('/api/requests', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'seller_contact', target:s.seller, details:{phone:s.phone, listing:s.title || s.name || ''}})}); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not save request.'); showToast(data.message || ('Contact request recorded for ' + s.seller + '. No SMS or call was sent.')); } catch(e) { showToast(e.message || 'Could not save request. Check backend connection.'); } }}
                                         className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
                                     >
                                         Contact Seller ({s.phone})
