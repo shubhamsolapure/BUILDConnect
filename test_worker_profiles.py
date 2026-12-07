@@ -116,7 +116,7 @@ class WorkerProfileTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/worker-profiles").get_json()["items"], [])
 
     def test_requires_approved_login(self):
-        self.client.delete("/api/auth/logout")
+        self.client.post("/api/auth/logout")
         response = self.client.post("/api/worker-profiles", json=self.payload())
         self.assertEqual(response.status_code, 401)
 
