@@ -16,7 +16,7 @@ This project uses a Trusted Web Activity (TWA) to publish the existing BUILDConn
 1. Deploy the latest `main` branch to Render.
 2. Open the live manifest URL and confirm it returns valid JSON with the BUILDConnect name, `start_url`, `scope`, and icon URLs.
 3. Confirm the live service worker URL `https://buildconnect-4pi1.onrender.com/sw.js` loads successfully.
-4. Confirm the app's icon assets load over HTTPS. For Android launcher and Play listing assets, use real 192×192 and 512×512 PNG files. The current source artwork is `buildconnect-icon.svg`; convert it to PNG before the final Bubblewrap build. Do not change the existing site branding.
+4. Generate Android PNG icons from the existing artwork without changing the branding. From the repository root, run `py -m pip install cairosvg` and `py scripts/generate_android_icons.py`. This creates `buildconnect-icon-192.png` and `buildconnect-icon-512.png`. Commit both PNG files, then update the two `icons[].src` entries in `manifest.webmanifest` to those PNG paths (and set their MIME types to `image/png`) before deploying. Do not point the manifest at files that have not been committed and deployed. Use the 512×512 PNG for the Play Store high-resolution icon as well.
 5. Test the website on a phone: registration/login, each role's main screens, worker directory, project applications, work offers, notifications, and logout. All authenticated data must remain online and must not be cached by the service worker.
 
 ## Build the Android wrapper on Windows
