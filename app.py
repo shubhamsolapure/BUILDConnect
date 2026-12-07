@@ -1637,8 +1637,10 @@ def api_not_found(error):
 @app.errorhandler(500)
 def api_internal_error(error):
     if request.path.startswith('/api/'):
-        app.logger.exception('Unhandled API error on %s', request.path)
-        return jsonify(error='The server could not complete this API request. Check the application logs for the underlying error.'), 500
+        original = getattr(error, 'original_exception', None)
+        failure_type = type(original).__name__ if original is not None else type(error).__name__
+        app.logger.exception('Unhandled API error: path=%s type=%s', request.path, failure_type)
+        return jsonify(error='API endpoint ' + request.path + ' failed on the server (' + failure_type + '). The full traceback is in the Render application logs.'), 500
     return error
 
 
