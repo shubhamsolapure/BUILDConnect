@@ -1627,6 +1627,21 @@ def list_work_offers():
                              FROM work_offers ORDER BY id DESC LIMIT 100''').fetchall()
     return jsonify(items=[dict(r) for r in rows])
 
+@app.errorhandler(404)
+def api_not_found(error):
+    if request.path.startswith('/api/'):
+        return jsonify(error='API endpoint not found. The deployed application may be out of date.'), 404
+    return error
+
+
+@app.errorhandler(500)
+def api_internal_error(error):
+    if request.path.startswith('/api/'):
+        app.logger.exception('Unhandled API error on %s', request.path)
+        return jsonify(error='The server could not complete this API request. Check the application logs for the underlying error.'), 500
+    return error
+
+
 @app.errorhandler(413)
 def too_large(_error):
     return jsonify(error='Request too large.'), 413
