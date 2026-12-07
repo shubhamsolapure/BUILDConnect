@@ -69,6 +69,19 @@ class WorkerProfileTests(unittest.TestCase):
         self.assertEqual(len(listed.get_json()["items"]), 1)
         self.assertEqual(listed.get_json()["items"][0]["id"], profile["id"])
 
+    def test_string_false_does_not_grant_notification_consent(self):
+        payload = self.payload()
+        payload["notifyConsent"] = "false"
+        created = self.client.post("/api/worker-profiles", json=payload)
+        self.assertEqual(created.status_code, 201, created.get_json())
+        self.assertFalse(created.get_json()["item"]["notifyConsent"])
+        with buildconnect_app.connect_db() as db:
+            row = db.execute(
+                "SELECT notify_consent FROM worker_profiles WHERE id=?",
+                (created.get_json()["item"]["id"].removeprefix("profile-"),),
+            ).fetchone()
+        self.assertEqual(row["notify_consent"], 0)
+
     def test_worker_can_see_existing_profile_by_account_or_matching_phone(self):
         # A homeowner registers a profile for a worker; the worker signs in later
         # with the same mobile number and should see that profile without re-registering.
