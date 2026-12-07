@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("project_applications", "workspace_records", "organization_members", "organizations", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -59,6 +59,114 @@ class SecurityRegressionTests(unittest.TestCase):
         for path in ("/api/admin/pending-users", "/api/requests", "/api/events", "/api/work-offers"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 403)
+
+    def test_engineer_and_supplier_registration_populate_professional_directory(self):
+        registrations = [
+            ("directory-engineer@example.test", "Engineer", "Pune", "Structural design"),
+            ("directory-supplier@example.test", "Supplier", "Mumbai", "Cement and steel"),
+        ]
+        account_ids = {}
+        for email, role, city, specialty in registrations:
+            response = self.client.post(
+                "/api/auth/register",
+                json={
+                    "name": role + " Directory Test",
+                    "email": email,
+                    "registration_method": "email",
+                    "password": "long-enough-password",
+                    "role": role,
+                    "professional_city": city,
+                    "professional_specialty": specialty,
+                },
+            )
+            self.assertEqual(response.status_code, 202, response.get_json())
+            with buildconnect.connect_db() as db:
+                user = db.execute("SELECT id,status FROM users WHERE email=?", (email,)).fetchone()
+                profile = db.execute(
+                    "SELECT category,city,specialty FROM professional_profiles WHERE user_id=?",
+                    (user["id"],),
+                ).fetchone()
+            self.assertEqual(user["status"], "pending")
+            self.assertIsNotNone(profile)
+            self.assertEqual(profile["category"], "Civil Engineer" if role == "Engineer" else "Material Supplier")
+            self.assertEqual(profile["city"], city)
+            self.assertEqual(profile["specialty"], specialty)
+            account_ids[email] = user["id"]
+
+        # Pending professional accounts must not appear in the directory.
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        pending_directory = self.client.get("/api/professional-profiles")
+        self.assertEqual(pending_directory.status_code, 200)
+        self.assertEqual(pending_directory.get_json()["items"], [])
+
+        for user_id in account_ids.values():
+            approval = self.client.post(f"/api/admin/users/{user_id}/approve")
+            self.assertEqual(approval.status_code, 200, approval.get_json())
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("directory-engineer@example.test").status_code, 200)
+        directory = self.client.get("/api/professional-profiles")
+        self.assertEqual(directory.status_code, 200, directory.get_json())
+        items = directory.get_json()["items"]
+        self.assertEqual({item["category"] for item in items}, {"Civil Engineer", "Material Supplier"})
+        self.assertEqual({item["city"] for item in items}, {"Pune", "Mumbai"})
+        for item in items:
+            self.assertNotIn("email", item)
+            self.assertNotIn("phone", item)
+
+    def test_existing_engineer_and_supplier_accounts_are_backfilled(self):
+        engineer_id = self.create_user("existing-engineer@example.test", "Engineer", "approved")
+        supplier_id = self.create_user("existing-supplier@example.test", "Supplier", "approved")
+        buildconnect.init_db()
+        with buildconnect.connect_db() as db:
+            rows = db.execute(
+                "SELECT user_id,category FROM professional_profiles WHERE user_id IN (?,?)",
+                (engineer_id, supplier_id),
+            ).fetchall()
+        categories = {row["user_id"]: row["category"] for row in rows}
+        self.assertEqual(categories, {
+            engineer_id: "Civil Engineer",
+            supplier_id: "Material Supplier",
+        })
+
+    def test_homeowner_registration_does_not_create_professional_profile(self):
+        response = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "New Homeowner",
+                "email": "new-homeowner@example.test",
+                "registration_method": "email",
+                "password": "long-enough-password",
+                "role": "Homeowner",
+            },
+        )
+        self.assertEqual(response.status_code, 202)
+        with buildconnect.connect_db() as db:
+            user_id = db.execute(
+                "SELECT id FROM users WHERE email=?", ("new-homeowner@example.test",)
+            ).fetchone()["id"]
+            profile = db.execute(
+                "SELECT id FROM professional_profiles WHERE user_id=?", (user_id,)
+            ).fetchone()
+        self.assertIsNone(profile)
+
+    def test_engineer_registration_requires_directory_city(self):
+        response = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "No City Engineer",
+                "email": "no-city-engineer@example.test",
+                "registration_method": "email",
+                "password": "long-enough-password",
+                "role": "Engineer",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        with buildconnect.connect_db() as db:
+            row = db.execute(
+                "SELECT id FROM users WHERE email=?", ("no-city-engineer@example.test",)
+            ).fetchone()
+        self.assertIsNone(row)
 
     def test_public_registration_cannot_assign_admin_role(self):
         response = self.client.post(
