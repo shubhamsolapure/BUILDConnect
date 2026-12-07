@@ -356,6 +356,7 @@
             const [workerAssignments, setWorkerAssignments] = useState([]);
             const [workerDirectOffers, setWorkerDirectOffers] = useState([]);
             const [sentDirectOffers, setSentDirectOffers] = useState([]);
+            const [sentOffersError, setSentOffersError] = useState('');
             const [workerPortalTab, setWorkerPortalTab] = useState('offers');
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
             const [workerProjectsError, setWorkerProjectsError] = useState('');
@@ -483,10 +484,14 @@
             };
             const loadSentDirectOffers = async () => {
                 try {
-                    const response = await fetch('/api/my/sent-work-offers');
+                    const response = await fetch('/api/my/sent-work-offers', {headers: {'Accept':'application/json'}});
                     const data = await response.json();
-                    if (response.ok) setSentDirectOffers(Array.isArray(data.items) ? data.items : []);
-                } catch (_) {}
+                    if (!response.ok) throw new Error(data.error || 'Could not load sent offers.');
+                    setSentDirectOffers(Array.isArray(data.items) ? data.items : []);
+                    setSentOffersError('');
+                } catch (error) {
+                    setSentOffersError(error.message || 'Could not load sent offers. Use Refresh status to try again.');
+                }
             };
             const respondToDirectOffer = async (offer, status) => {
                 setWorkerProjectsError(''); setWorkerProjectsNotice('');
@@ -515,6 +520,18 @@
                 const refreshSentOffers = window.setInterval(loadSentDirectOffers, 30000);
                 return () => window.clearInterval(refreshSentOffers);
             }, [authUser, activeTab]);
+            useEffect(() => {
+                if (String(authUser?.role || '').trim().toLowerCase() !== 'worker') return;
+                const refreshWorkerOffers = window.setInterval(async () => {
+                    try {
+                        const response = await fetch('/api/my/work-offers', {headers: {'Accept':'application/json'}});
+                        if (!response.ok) return;
+                        const data = await response.json();
+                        setWorkerDirectOffers(Array.isArray(data.items) ? data.items : []);
+                    } catch (_) {}
+                }, 30000);
+                return () => window.clearInterval(refreshWorkerOffers);
+            }, [authUser]);
             useEffect(() => {
                 if (authUser?.role === 'Worker') loadWorkerProjects();
                 else {
@@ -1338,6 +1355,7 @@
                                 <div><h2 className="text-xl font-bold">Offers Sent to Workers</h2><p className="mt-1 text-sm text-slate-500">Track every offer you have sent. Worker decisions appear here and in your Notifications.</p></div>
                                 <div className="flex gap-2"><button type="button" onClick={() => setActiveTab('workforce')} className="rounded-lg border px-3 py-2 text-sm">Find workers</button><button type="button" onClick={loadSentDirectOffers} className="rounded-lg border px-3 py-2 text-sm">Refresh status</button></div>
                             </div>
+                            {sentOffersError && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{sentOffersError}</p>}
                             <div className="mt-4 grid grid-cols-3 gap-2">
                                 <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="text-xs text-slate-500">Total</p><p className="text-xl font-bold">{sentDirectOffers.length}</p></div>
                                 <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30"><p className="text-xs text-amber-700 dark:text-amber-300">Pending</p><p className="text-xl font-bold">{sentDirectOffers.filter(item => item.status === 'pending').length}</p></div>
