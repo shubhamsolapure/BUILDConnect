@@ -1796,10 +1796,10 @@
                         return merged.filter(worker => {
                             const userKey = worker.user_id ? 'user:' + String(worker.user_id) : '';
                             const phoneKey = worker.phone ? 'phone:' + String(worker.phone).replace(/\\D/g, '').slice(-10) : '';
-                            const nameCityKey = 'person:' + String(worker.name || '').trim().toLowerCase() + ':' + String(worker.city || '').trim().toLowerCase();
-                            const key = userKey || phoneKey || nameCityKey;
-                            if (seen.has(key)) return false;
-                            seen.add(key);
+                            const nameCityKey = worker.name ? 'person:' + String(worker.name).trim().toLowerCase() + ':' + String(worker.city || '').trim().toLowerCase() : '';
+                            const keys = [userKey, phoneKey, nameCityKey].filter(Boolean);
+                            if (keys.some(key => seen.has(key))) return false;
+                            keys.forEach(key => seen.add(key));
                             return true;
                         });
                     });
