@@ -160,6 +160,13 @@ def init_db():
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, title TEXT NOT NULL,
                 body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
                 is_read BOOLEAN NOT NULL DEFAULT FALSE, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS project_assignments (
+                id BIGSERIAL PRIMARY KEY, organization_id BIGINT NOT NULL, project_record_id BIGINT NOT NULL,
+                assignee_user_id BIGINT NOT NULL, assigned_by BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+                message TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                UNIQUE(project_record_id, assignee_user_id))""",
+            "CREATE INDEX IF NOT EXISTS idx_project_assignments_assignee ON project_assignments(assignee_user_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_project_assignments_project ON project_assignments(organization_id, project_record_id)",
             """CREATE TABLE IF NOT EXISTS professional_reviews (
                 id BIGSERIAL PRIMARY KEY, professional_user_id BIGINT NOT NULL,
                 reviewer_user_id BIGINT NOT NULL, project_record_id BIGINT NOT NULL,
@@ -277,6 +284,13 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL,
             body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
             is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS project_assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, organization_id INTEGER NOT NULL, project_record_id INTEGER NOT NULL,
+            assignee_user_id INTEGER NOT NULL, assigned_by INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+            message TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE(project_record_id, assignee_user_id))''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_project_assignments_assignee ON project_assignments(assignee_user_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_project_assignments_project ON project_assignments(organization_id, project_record_id)')
         db.execute('''CREATE TABLE IF NOT EXISTS professional_reviews (
             id INTEGER PRIMARY KEY AUTOINCREMENT, professional_user_id INTEGER NOT NULL,
             reviewer_user_id INTEGER NOT NULL, project_record_id INTEGER NOT NULL,
@@ -925,6 +939,119 @@ def update_workspace_application(organization_id, application_id):
                                  'Your application status has changed to ' + status + '.',
                                  'application', '/')
     return jsonify(ok=True, item=dict(row))
+
+
+@app.get('/api/my/assignments')
+@login_required
+def list_my_project_assignments():
+    with connect_db() as db:
+        rows = db.execute("""SELECT a.id, a.organization_id, a.project_record_id, a.status, a.message,
+                                    a.created_at, a.updated_at, r.title AS project_title,
+                                    o.name AS workspace_name, u.name AS assigned_by_name
+                             FROM project_assignments a
+                             JOIN workspace_records r ON r.id=a.project_record_id
+                             JOIN organizations o ON o.id=a.organization_id
+                             JOIN users u ON u.id=a.assigned_by
+                             WHERE a.assignee_user_id=? ORDER BY a.id DESC LIMIT 200""",
+                          (g.current_user['id'],)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.patch('/api/my/assignments/<int:assignment_id>')
+@login_required
+def respond_to_project_assignment(assignment_id):
+    data = request.get_json(silent=True) or {}
+    status = str(data.get('status', '')).strip().lower()
+    if status not in {'accepted', 'declined'}:
+        return jsonify(error='Assignment response must be accepted or declined.'), 400
+    with connect_db() as db:
+        row = db.execute("""SELECT id, assigned_by, status, project_record_id
+                            FROM project_assignments
+                            WHERE id=? AND assignee_user_id=?""",
+                         (assignment_id, g.current_user['id'])).fetchone()
+        if not row:
+            return jsonify(error='Assignment not found.'), 404
+        if row['status'] != 'pending':
+            return jsonify(error='This assignment has already been responded to.'), 409
+        db.execute("""UPDATE project_assignments SET status=?, updated_at=?
+                      WHERE id=? AND assignee_user_id=? AND status='pending'""",
+                   (status, now(), assignment_id, g.current_user['id']))
+        create_user_notification(db, row['assigned_by'], 'Project assignment ' + status,
+                                 g.current_user['name'] + ' ' + status + ' the project assignment.',
+                                 'assignment', '/')
+    return jsonify(ok=True, assignment_id=assignment_id, status=status)
+
+
+@app.get('/api/organizations/<int:organization_id>/assignments')
+@login_required
+def list_workspace_assignments(organization_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='You cannot view project assignments in this workspace.'), 403
+        rows = db.execute("""SELECT a.id, a.project_record_id, a.assignee_user_id, a.status, a.message,
+                                    a.created_at, a.updated_at, r.title AS project_title,
+                                    u.name AS assignee_name, u.role AS assignee_role
+                             FROM project_assignments a
+                             JOIN workspace_records r ON r.id=a.project_record_id
+                             JOIN users u ON u.id=a.assignee_user_id
+                             WHERE a.organization_id=? ORDER BY a.id DESC LIMIT 500""",
+                          (organization_id,)).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/organizations/<int:organization_id>/projects/<int:record_id>/assign')
+@login_required
+def assign_project_professional(organization_id, record_id):
+    guard = workspace_account_error()
+    if guard:
+        return guard
+    if g.current_user['role'] not in {'Homeowner', 'Contractor', 'Engineer'}:
+        return jsonify(error='Only homeowners, contractors, and engineers can assign project professionals.'), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        assignee_user_id = int(data.get('assignee_user_id'))
+    except (TypeError, ValueError):
+        return jsonify(error='A valid assignee account ID is required.'), 400
+    message = str(data.get('message', '')).strip()[:500]
+    with connect_db() as db:
+        membership = organization_membership(db, organization_id, g.current_user['id'])
+        if not membership:
+            return jsonify(error='You do not have access to this organization.'), 403
+        if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
+            return jsonify(error='You cannot assign people in this workspace.'), 403
+        project = db.execute("""SELECT id, title FROM workspace_records
+                                WHERE id=? AND organization_id=? AND record_type='project'""",
+                             (record_id, organization_id)).fetchone()
+        if not project:
+            return jsonify(error='Project not found in this workspace.'), 404
+        assignee = db.execute("""SELECT id, name, role FROM users
+                                 WHERE id=? AND status='approved'""", (assignee_user_id,)).fetchone()
+        if not assignee or assignee['role'] not in {'Worker', 'Engineer', 'Supplier'}:
+            return jsonify(error='Choose an approved Worker, Engineer, or Supplier account.'), 404
+        if assignee_user_id == g.current_user['id']:
+            return jsonify(error='You cannot assign yourself to your own project.'), 400
+        try:
+            cur = db.execute("""INSERT INTO project_assignments
+                                (organization_id, project_record_id, assignee_user_id, assigned_by,
+                                 status, message, created_at, updated_at)
+                                VALUES(?,?,?,?,?,?,?,?) RETURNING id""",
+                             (organization_id, record_id, assignee_user_id, g.current_user['id'],
+                              'pending', message, now(), now()))
+        except DB_INTEGRITY_ERRORS:
+            return jsonify(error='This person has already been invited to this project.'), 409
+        assignment_id = cur.fetchone()['id']
+        create_user_notification(db, assignee_user_id, 'New project assignment',
+                                 g.current_user['name'] + ' invited you to: ' + project['title'] +
+                                 ((' — ' + message) if message else ''),
+                                 'assignment', '/')
+    return jsonify(ok=True, assignment_id=assignment_id, status='pending',
+                   message='Assignment invitation created and an in-app notification was added.'), 201
 
 
 @app.post('/api/organizations/<int:organization_id>/records')
