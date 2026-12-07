@@ -104,7 +104,11 @@ class SecurityRegressionTests(unittest.TestCase):
             self.assertEqual(approval.status_code, 200, approval.get_json())
 
         self.client.post("/api/auth/logout")
-        self.assertEqual(self.login("directory-engineer@example.test").status_code, 200)
+        professional_login = self.client.post(
+            "/api/auth/login",
+            json={"email": "directory-engineer@example.test", "password": "long-enough-password"},
+        )
+        self.assertEqual(professional_login.status_code, 200, professional_login.get_json())
         directory = self.client.get("/api/professional-profiles")
         self.assertEqual(directory.status_code, 200, directory.get_json())
         items = directory.get_json()["items"]
