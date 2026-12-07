@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("professional_reviews", "notifications", "admin_audit_log", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("professional_reviews", "notifications", "admin_audit_log", "project_assignments", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "worker_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -74,6 +74,47 @@ class SecurityRegressionTests(unittest.TestCase):
         for path in ("/api/admin/pending-users", "/api/requests", "/api/events", "/api/work-offers"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 403)
+
+    def test_approved_worker_accounts_and_profiles_appear_in_all_hiring_directories(self):
+        worker_id = self.create_user('directory-worker@example.test', 'Worker', 'approved')
+        engineer_id = self.create_user('directory-engineer-hiring@example.test', 'Engineer', 'approved')
+        contractor_id = self.create_user('directory-contractor-hiring@example.test', 'Contractor', 'approved')
+
+        # A newly approved Worker account is discoverable before profile completion.
+        for email in ('user@example.test', 'directory-engineer-hiring@example.test', 'directory-contractor-hiring@example.test'):
+            self.client.post('/api/auth/logout')
+            self.assertEqual(self.login(email).status_code, 200)
+            response = self.client.get('/api/worker-profiles')
+            self.assertEqual(response.status_code, 200, response.get_json())
+            worker = next((item for item in response.get_json()['items'] if item.get('user_id') == worker_id), None)
+            self.assertIsNotNone(worker)
+            self.assertFalse(worker['profile_complete'])
+            self.assertEqual(worker['id'], 'account-' + str(worker_id))
+
+        # The Worker completes their profile through the same linked account.
+        self.client.post('/api/auth/logout')
+        self.assertEqual(self.login('directory-worker@example.test').status_code, 200)
+        created = self.client.post('/api/worker-profiles', json={
+            'name': 'Directory Worker', 'phone': '9876543210', 'trade': 'Masonry',
+            'skills': 'Brickwork, Plastering', 'exp': 4, 'city': 'Pune',
+            'wage': 850, 'teamSize': 1, 'availability': 'Immediate',
+            'notifyChannel': 'sms', 'notifyConsent': False
+        })
+        self.assertEqual(created.status_code, 201, created.get_json())
+        own_profile = self.client.get('/api/worker/my-profile')
+        self.assertEqual(own_profile.status_code, 200)
+        self.assertEqual(own_profile.get_json()['item']['trade'], 'Masonry')
+
+        # Homeowner, Engineer and Contractor now see the complete profile with the hireable account ID.
+        for email in ('user@example.test', 'directory-engineer-hiring@example.test', 'directory-contractor-hiring@example.test'):
+            self.client.post('/api/auth/logout')
+            self.assertEqual(self.login(email).status_code, 200)
+            response = self.client.get('/api/worker-profiles')
+            worker = next((item for item in response.get_json()['items'] if item.get('user_id') == worker_id), None)
+            self.assertIsNotNone(worker)
+            self.assertTrue(worker['profile_complete'])
+            self.assertEqual(worker['trade'], 'Masonry')
+            self.assertEqual(worker['city'], 'Pune')
 
     def test_engineer_and_supplier_registration_populate_professional_directory(self):
         registrations = [
