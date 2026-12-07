@@ -854,15 +854,33 @@ def get_my_worker_profile():
         linked_profile = db.execute('SELECT profile_id FROM worker_profile_links WHERE user_id=?',
                                     (g.current_user['id'],)).fetchone()
         linked_profile_id = linked_profile['profile_id'] if linked_profile else None
-        row = db.execute(
-            '''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
-                      availability,notify_channel,notify_consent,created_at
-               FROM worker_profiles
-               WHERE (? IS NOT NULL AND id=?) OR (? IS NOT NULL AND phone=?)
-               ORDER BY CASE WHEN (? IS NOT NULL AND id=?) THEN 0 ELSE 1 END, id DESC
-               LIMIT 1''',
-            (linked_profile_id, linked_profile_id, account_phone, account_phone, linked_profile_id, linked_profile_id)
-        ).fetchone()
+        # Avoid testing nullable bind parameters with "IS NOT NULL". PostgreSQL cannot
+        # infer a type for a standalone placeholder in that expression (IndeterminateDatatype).
+        # Build only the predicates for identifiers that are actually available.
+        profile_conditions = []
+        profile_params = []
+        if linked_profile_id is not None:
+            profile_conditions.append("id=?")
+            profile_params.append(linked_profile_id)
+        if account_phone:
+            profile_conditions.append("phone=?")
+            profile_params.append(account_phone)
+
+        row = None
+        if profile_conditions:
+            order_by = "id DESC"
+            if linked_profile_id is not None:
+                order_by = "CASE WHEN id=? THEN 0 ELSE 1 END, id DESC"
+                profile_params.append(linked_profile_id)
+            row = db.execute(
+                f'''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
+                           availability,notify_channel,notify_consent,created_at
+                    FROM worker_profiles
+                    WHERE {" OR ".join(profile_conditions)}
+                    ORDER BY {order_by}
+                    LIMIT 1''',
+                tuple(profile_params)
+            ).fetchone()
     if not row:
         return jsonify(item=None), 200
     item = worker_profile_json(row)
