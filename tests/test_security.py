@@ -792,6 +792,7 @@ class SecurityRegressionTests(unittest.TestCase):
         sent_offer = next(item for item in sent.get_json()["items"] if item["id"] == offer_id)
         self.assertEqual(sent_offer["status"], "accepted")
         self.assertEqual(sent_offer["worker_name"], "Test User")
+        self.assertIsNotNone(sent_offer.get("worker_phone"))
         notifications = self.client.get("/api/notifications")
         self.assertEqual(notifications.status_code, 200)
         response_notification = next(
