@@ -44,6 +44,15 @@ def google_search_console_verification():
     return send_from_directory(BASE_DIR, 'googleeb914e7eae3a79f3.html', mimetype='text/html')
 
 
+@app.get('/.well-known/assetlinks.json')
+def android_digital_asset_links():
+    # TWA verification file is added only after the Android signing certificate is known.
+    assetlinks_path = BASE_DIR / '.well-known' / 'assetlinks.json'
+    if not assetlinks_path.is_file():
+        return jsonify(error='Android app verification has not been configured yet.'), 404
+    return send_file(assetlinks_path, mimetype='application/json')
+
+
 @app.before_request
 def reject_cross_origin_writes():
     # Browser writes must originate from this site. Requests without Origin remain
