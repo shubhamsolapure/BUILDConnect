@@ -881,13 +881,26 @@ def create_worker_profile():
     notify_consent = data.get('notifyConsent', False) is True
     stamp = now()
     with connect_db() as db:
-        cur = db.execute('''INSERT INTO worker_profiles
-                            (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
-                             notify_channel,notify_consent,created_at)
-                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
-                         (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
-                          exp, city, wage, team_size, availability, channel, int(notify_consent), stamp))
-        profile_id = cur.fetchone()['id']
+        linked_profile = None
+        if g.current_user['role'] == 'Worker':
+            linked_profile = db.execute('SELECT profile_id FROM worker_profile_links WHERE user_id=?',
+                                        (g.current_user['id'],)).fetchone()
+        if linked_profile:
+            profile_id = linked_profile['profile_id']
+            db.execute('''UPDATE worker_profiles
+                          SET created_by=?,name=?,phone=?,trade=?,skills=?,exp=?,city=?,wage=?,team_size=?,
+                              availability=?,notify_channel=?,notify_consent=?,created_at=?
+                          WHERE id=?''',
+                       (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
+                        exp, city, wage, team_size, availability, channel, int(notify_consent), stamp, profile_id))
+        else:
+            cur = db.execute('''INSERT INTO worker_profiles
+                                (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
+                                 notify_channel,notify_consent,created_at)
+                                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
+                             (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
+                              exp, city, wage, team_size, availability, channel, int(notify_consent), stamp))
+            profile_id = cur.fetchone()['id']
         if g.current_user['role'] == 'Worker':
             db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
                           VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET
