@@ -633,7 +633,9 @@ def create_worker_profile():
         return jsonify(error='Enter valid experience, wage, and team size values.'), 400
     if channel not in {'sms', 'whatsapp'}:
         return jsonify(error='Notification channel must be SMS or WhatsApp.'), 400
-    notify_consent = bool(data.get('notifyConsent', False))
+    # Consent must be an actual JSON boolean. Values such as the string "false"
+    # must never be treated as an affirmative opt-in.
+    notify_consent = data.get('notifyConsent', False) is True
     stamp = now()
     with connect_db() as db:
         cur = db.execute('''INSERT INTO worker_profiles
@@ -1123,6 +1125,13 @@ def too_large(_error):
 init_db()
 
 def create_first_admin():
+    # Avoid accidentally bootstrapping an Admin into a local SQLite file while
+    # the deployed service is using Neon PostgreSQL.
+    if not USE_POSTGRES:
+        raise SystemExit(
+            'Admin bootstrap requires DATABASE_URL to point to the intended PostgreSQL database. '
+            'Refusing to create an Admin in local SQLite.'
+        )
     with connect_db() as db:
         if db.execute("SELECT 1 FROM users WHERE role='Admin' LIMIT 1").fetchone():
             raise SystemExit('An Admin already exists; refusing to create another bootstrap Admin.')
