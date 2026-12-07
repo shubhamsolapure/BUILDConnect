@@ -1128,7 +1128,7 @@ def create_first_admin():
             raise SystemExit('An Admin already exists; refusing to create another bootstrap Admin.')
     name = input('Admin display name: ').strip()[:100]
     email = input('Admin email: ').strip().lower()[:254]
-    if not name or not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email):
+    if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
         raise SystemExit('A name and valid email are required.')
     password = getpass.getpass('Admin password (minimum 14 characters): ')
     confirm = getpass.getpass('Confirm Admin password: ')
