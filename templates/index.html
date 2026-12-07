@@ -340,6 +340,7 @@
             const [newProjectTrade, setNewProjectTrade] = useState('Any trade');
             const [newProjectDescription, setNewProjectDescription] = useState('');
             const [newProjectPay, setNewProjectPay] = useState('');
+            const [newProjectProfessionalIds, setNewProjectProfessionalIds] = useState('');
             const [procurementMaterial, setProcurementMaterial] = useState('');
             const [procurementQuantity, setProcurementQuantity] = useState('');
             const [procurementUnit, setProcurementUnit] = useState('bags');
@@ -629,7 +630,8 @@
                             title: newProjectTitle,
                             payload: {location: newProjectLocation, status: newProjectStatus,
                                 open_for_workers: newProjectOpenForWorkers, worker_trade: newProjectTrade,
-                                work_description: newProjectDescription, worker_pay: newProjectPay}
+                                work_description: newProjectDescription, worker_pay: newProjectPay,
+                                professional_user_ids: newProjectProfessionalIds.split(',').map(value => Number(value.trim())).filter(value => Number.isInteger(value) && value > 0)}
                         })
                     });
                     const data = await response.json();
@@ -638,7 +640,7 @@
                     setNewProjectLocation('');
                     setNewProjectStatus('Planning');
                     setNewProjectOpenForWorkers(false); setNewProjectTrade('Any trade');
-                    setNewProjectDescription(''); setNewProjectPay('');
+                    setNewProjectDescription(''); setNewProjectPay(''); setNewProjectProfessionalIds('');
                     setWorkspaceNotice('Project saved to the selected organization.');
                     await loadWorkspaceApplications(selectedOrganizationId);
                     await loadWorkspaceRecords(selectedOrganizationId);
@@ -1044,6 +1046,10 @@
                                     </label>
                                     <label className="block text-sm sm:col-span-2">Work details (optional)
                                         <textarea maxLength="1000" value={newProjectDescription} onChange={e => setNewProjectDescription(e.target.value)} placeholder="Briefly describe the work" rows="2" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="block text-sm sm:col-span-2">Assigned professional account IDs (optional)
+                                        <input value={newProjectProfessionalIds} onChange={e=>setNewProjectProfessionalIds(e.target.value)} placeholder="e.g. 12, 18" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"/>
+                                        <span className="block text-xs text-slate-500">Use the account ID shown on a registered Engineer or Supplier directory card. This links them to the project for verified project reviews.</span>
                                     </label>
                                     <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={newProjectOpenForWorkers} onChange={e => setNewProjectOpenForWorkers(e.target.checked)} className="mt-1" /><span><strong>Accept worker applications</strong><span className="block text-xs text-slate-500">Workers can view limited details and apply when enabled.</span></span></label>
                                     <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2">Save project</button>
@@ -2099,6 +2105,7 @@
                                         <div><h3 className="text-sm font-bold">{p.name}</h3><span className="block text-xs font-medium text-emerald-600">{p.category}</span><span className="text-[11px] text-slate-400">{p.city} • {Number(p.exp || 0) > 0 ? p.exp + ' Yrs Exp' : 'Experience not added'}</span></div>
                                     </div>
                                     {p.verified && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"><i data-lucide="badge-check" className="h-3 w-3"></i> Admin verified</span>}
+                                    {p.user_id && <p className="text-[10px] text-slate-400">Account ID: {p.user_id}</p>}
                                     {p.rating && <p className="text-xs text-amber-600">★ {p.rating} · approved project reviews</p>}
                                     {p.specialty && <p className="text-xs font-medium text-slate-500">{p.specialty}</p>}
                                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">{p.bio}</p>
