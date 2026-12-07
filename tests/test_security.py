@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("professional_reviews", "notifications", "admin_audit_log", "project_assignments", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "worker_profile_links", "worker_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("professional_reviews", "notifications", "direct_work_offers", "admin_audit_log", "project_assignments", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "worker_profile_links", "worker_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -759,6 +759,42 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(offer["kind"], "work_offer")
         self.assertIn("Masonry work", offer["body"])
         self.assertIn("Pune", offer["body"])
+
+    def test_worker_can_accept_or_decline_direct_offer_and_sender_is_notified(self):
+        worker_id = self.create_user("offer-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login().status_code, 200)
+        created = self.client.post("/api/work-offers", json={
+            "workerId": f"account-{worker_id}",
+            "offer": {"jobTitle": "Site painting", "city": "Pune", "wage": "900"},
+        })
+        self.assertEqual(created.status_code, 201, created.get_json())
+        offer_id = created.get_json()["offer_id"]
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("offer-worker@example.test").status_code, 200)
+        offers = self.client.get("/api/my/work-offers")
+        self.assertEqual(offers.status_code, 200, offers.get_json())
+        offer = next(item for item in offers.get_json()["items"] if item["id"] == offer_id)
+        self.assertEqual(offer["sender_name"], "Test User")
+        self.assertEqual(offer["status"], "pending")
+        accepted = self.client.patch(f"/api/my/work-offers/{offer_id}", json={"status": "accepted"})
+        self.assertEqual(accepted.status_code, 200, accepted.get_json())
+        self.assertEqual(accepted.get_json()["status"], "accepted")
+        self.assertEqual(self.client.patch(
+            f"/api/my/work-offers/{offer_id}", json={"status": "declined"}
+        ).status_code, 409)
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login().status_code, 200)
+        sent = self.client.get("/api/my/sent-work-offers")
+        self.assertEqual(sent.status_code, 200, sent.get_json())
+        sent_offer = next(item for item in sent.get_json()["items"] if item["id"] == offer_id)
+        self.assertEqual(sent_offer["status"], "accepted")
+        self.assertEqual(sent_offer["worker_name"], "Test User")
+        notifications = self.client.get("/api/notifications")
+        self.assertEqual(notifications.status_code, 200)
+        self.assertTrue(any(item["kind"] == "work_offer_response" and "accepted" in item["body"]
+                            for item in notifications.get_json()["items"]))
 
     def test_worker_directory_deduplicates_multiple_profiles_for_same_account(self):
         worker_id = self.create_user("duplicate-worker@example.test", "Worker", "approved")
