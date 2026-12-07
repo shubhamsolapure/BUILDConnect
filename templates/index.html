@@ -3,6 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#102A43">
+    <meta name="application-name" content="BUILDConnect">
+    <meta name="description" content="Find construction workers and professionals, manage work offers, and coordinate construction projects with BUILDConnect.">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/buildconnect-icon.svg" type="image/svg+xml">
     <title>BUILDConnect — All-in-One Smart Construction Platform</title>
     
     <!-- Tailwind CSS -->
@@ -2819,6 +2824,43 @@
                 window.lucide.createIcons();
             }
         }, 100);
+    </script>
+
+    <button id="buildconnect-install-button" type="button" hidden
+        aria-label="Install BUILDConnect app"
+        style="position:fixed;right:16px;bottom:16px;z-index:9999;border:0;border-radius:999px;background:#102A43;color:#fff;padding:12px 18px;font:600 14px system-ui,sans-serif;box-shadow:0 8px 24px rgba(16,42,67,.28);cursor:pointer">
+        Install BUILDConnect
+    </button>
+    <script>
+      (() => {
+        const installButton = document.getElementById('buildconnect-install-button');
+        let installPrompt = null;
+        const isStandalone = () =>
+          window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        if (!isStandalone() && 'serviceWorker' in navigator) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js', { scope: '/' })
+              .catch((error) => console.warn('BUILDConnect offline support is unavailable:', error));
+          });
+        }
+        if (!installButton || isStandalone()) return;
+        window.addEventListener('beforeinstallprompt', (event) => {
+          event.preventDefault();
+          installPrompt = event;
+          installButton.hidden = false;
+        });
+        installButton.addEventListener('click', async () => {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          await installPrompt.userChoice;
+          installPrompt = null;
+          installButton.hidden = true;
+        });
+        window.addEventListener('appinstalled', () => {
+          installPrompt = null;
+          installButton.hidden = true;
+        });
+      })();
     </script>
 </body>
 </html>
