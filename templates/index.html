@@ -289,6 +289,36 @@
             // Search & Filter State
             const [globalSearch, setGlobalSearch] = useState('');
             const [toastMessage, setToastMessage] = useState(null);
+            const [notifications, setNotifications] = useState([]);
+            const [unreadNotifications, setUnreadNotifications] = useState(0);
+            const [notificationsOpen, setNotificationsOpen] = useState(false);
+            const [dashboardSummary, setDashboardSummary] = useState(null);
+            const loadNotifications = async () => {
+                try {
+                    const response = await fetch('/api/notifications');
+                    const data = await response.json();
+                    if (response.ok) { setNotifications(Array.isArray(data.items) ? data.items : []); setUnreadNotifications(Number(data.unread_count || 0)); }
+                } catch (_) {}
+            };
+            const markNotificationRead = async (item) => {
+                if (item.is_read) return;
+                try {
+                    const response = await fetch(`/api/notifications/${item.id}/read`, {method:'PATCH'});
+                    if (response.ok) {
+                        setNotifications(items => items.map(row => row.id === item.id ? {...row,is_read:true} : row));
+                        setUnreadNotifications(count => Math.max(0,count-1));
+                    }
+                } catch (_) {}
+            };
+            useEffect(() => {
+                if (!authUser) { setNotifications([]); setUnreadNotifications(0); setDashboardSummary(null); return; }
+                const loadSummary = async () => {
+                    try { const response = await fetch('/api/dashboard/summary'); const data = await response.json(); if (response.ok) setDashboardSummary(data.summary || null); } catch (_) {}
+                };
+                loadNotifications(); loadSummary();
+                const refresh = window.setInterval(() => { loadNotifications(); loadSummary(); }, 60000);
+                return () => window.clearInterval(refresh);
+            }, [authUser]);
             // Organization-scoped workspace data. These records use the membership-protected API,
             // separately from the legacy Admin-only shared demo state below.
             const [organizations, setOrganizations] = useState([]);
@@ -912,6 +942,21 @@
                                     <button onClick={handleLogout} className="rounded bg-navy-700 px-3 py-1 text-xs hover:bg-navy-600">Log out</button>
                                 </div>
 
+                                <div className="relative">
+                                    <button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-label="Notifications" aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 p-2 text-slate-200 hover:bg-navy-700">
+                                        <i data-lucide="bell" className="h-4 w-4"></i>
+                                        {unreadNotifications > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold text-white">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}
+                                    </button>
+                                    {notificationsOpen && <div className="absolute right-0 top-full z-[110] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                                        <div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><span className="text-xs text-slate-500">{unreadNotifications} unread</span></div>
+                                        <div className="max-h-80 overflow-y-auto">
+                                            {notifications.length ? notifications.map(item => <button key={item.id} type="button" onClick={() => markNotificationRead(item)} className={\`block w-full border-b px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 \${item.is_read ? 'opacity-70' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}\`}>
+                                                <span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{item.body}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span>
+                                            </button>) : <p className="p-4 text-xs text-slate-500">No notifications yet.</p>}
+                                        </div>
+                                    </div>}
+                                </div>
+
                                 {/* Dark/Light Toggle */}
                                 <button 
                                     onClick={() => setDarkMode(!darkMode)}
@@ -1101,6 +1146,9 @@
                                 Project: <strong className="text-slate-700 dark:text-slate-200">{currentProject.name}</strong> ({currentProject.location})
                             </span>
                         </div>
+                        {dashboardSummary && <section aria-label="Account overview" className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+                            {Object.entries(dashboardSummary).filter(([key]) => key !== 'role').map(([key,value]) => <div key={key} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs capitalize text-slate-500">{key.replaceAll('_',' ')}</p><p className="mt-1 text-2xl font-bold text-navy-900 dark:text-white">{value}</p></div>)}
+                        </section>}
 
                         {/* MODULE SWITCHING */}
                         {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} />}
