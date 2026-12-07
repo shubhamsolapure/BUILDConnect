@@ -351,6 +351,7 @@
             const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
             const [workerProfileForm, setWorkerProfileForm] = useState({phone:'', trade:'Masonry', skills:'', exp:0, city:'', wage:0, teamSize:1, availability:'Immediate'});
             const [workerProfileSaving, setWorkerProfileSaving] = useState(false);
+            const [isEditingWorkerProfile, setIsEditingWorkerProfile] = useState(false);
             const [workerApplications, setWorkerApplications] = useState([]);
             const [workerAssignments, setWorkerAssignments] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
@@ -428,6 +429,7 @@
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Could not save your worker profile.');
                     await loadWorkerProjects();
+                    setIsEditingWorkerProfile(false);
                     setWorkerProjectsNotice(data.message || 'Your worker profile is now visible in the workforce directory.');
                 } catch (error) { setWorkerProjectsError(error.message || 'Could not save your worker profile.'); }
                 finally { setWorkerProfileSaving(false); }
@@ -898,9 +900,9 @@
                         <section className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm dark:border-sky-900 dark:bg-slate-900">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div><h2 className="text-xl font-bold">My Worker Profile</h2><p className="mt-1 text-sm text-slate-500">Your saved profile is linked to this account, so you do not need to register it again.</p></div>
-                                <button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">Refresh profile</button>
+                                <div className="flex gap-2">{workerOwnProfile && <button onClick={() => { setWorkerProfileForm({phone:workerOwnProfile.phone || '', trade:workerOwnProfile.trade || 'Masonry', skills:Array.isArray(workerOwnProfile.skills) ? workerOwnProfile.skills.join(', ') : (workerOwnProfile.skills || ''), exp:workerOwnProfile.exp || 0, city:workerOwnProfile.city || '', wage:workerOwnProfile.wage || 0, teamSize:workerOwnProfile.teamSize || 1, availability:workerOwnProfile.availability || 'Immediate'}); setIsEditingWorkerProfile(true); }} className="rounded-lg border px-3 py-2 text-sm">Edit profile</button>}<button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">Refresh profile</button></div>
                             </div>
-                            {workerOwnProfile ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {workerOwnProfile && !isEditingWorkerProfile ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 <div><p className="text-xs text-slate-500">Name</p><p className="font-semibold">{workerOwnProfile.name}</p></div>
                                 <div><p className="text-xs text-slate-500">Mobile</p><p className="font-semibold">{workerOwnProfile.phone}</p></div>
                                 <div><p className="text-xs text-slate-500">Trade</p><p className="font-semibold">{workerOwnProfile.trade}</p></div>
