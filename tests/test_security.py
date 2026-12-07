@@ -43,8 +43,14 @@ class SecurityRegressionTests(unittest.TestCase):
         )
 
     def test_protected_state_requires_login(self):
-        response = self.client.get("/api/state")
+        response = self.client.get('/api/state')
         self.assertEqual(response.status_code, 401)
+
+    def test_unknown_api_endpoint_returns_json_not_html(self):
+        response = self.client.get('/api/worker/route-that-does-not-exist')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.mimetype, 'application/json')
+        self.assertIn('API endpoint not found', response.get_json()['error'])
 
     def test_regular_user_cannot_write_shared_state(self):
         self.assertEqual(self.login().status_code, 200)
