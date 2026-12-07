@@ -895,7 +895,7 @@ class SecurityRegressionTests(unittest.TestCase):
                    (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
                     notify_channel,notify_consent,created_at)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (None, "Legacy Worker", "9876543210", "Masonry", '["Brickwork"]', 5,
+                (None, "Legacy Worker", "+919876543210", "Masonry", '["Brickwork"]', 5,
                  "Pune", 900, 1, "Immediate", "sms", 0, buildconnect.now()),
             )
         self.assertEqual(self.login("legacy-profile-worker@example.test").status_code, 200)
