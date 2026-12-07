@@ -52,6 +52,15 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(response.mimetype, 'application/json')
         self.assertIn('API endpoint not found', response.get_json()['error'])
 
+    def test_api_server_error_identifies_endpoint_without_exposing_exception_details(self):
+        with buildconnect.app.test_request_context('/api/diagnostic-check'):
+            response, status = buildconnect.api_internal_error(RuntimeError('private database detail'))
+            payload = response.get_json()
+            self.assertEqual(status, 500)
+            self.assertIn('/api/diagnostic-check', payload['error'])
+            self.assertIn('RuntimeError', payload['error'])
+            self.assertNotIn('private database detail', payload['error'])
+
     def test_regular_user_cannot_write_shared_state(self):
         self.assertEqual(self.login().status_code, 200)
         response = self.client.put(
