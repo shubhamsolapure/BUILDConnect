@@ -504,7 +504,11 @@
                     if (!response.ok) throw new Error(data.error || 'Could not respond to this offer.');
                     setWorkerProjectsNotice(data.message || 'Your response was sent to the offer sender.');
                     await Promise.all([loadWorkerProjects(), loadNotifications()]);
-                } catch (error) { setWorkerProjectsError(error.message || 'Could not respond to this offer.'); }
+                    return true;
+                } catch (error) {
+                    setWorkerProjectsError(error.message || 'Could not respond to this offer.');
+                    return false;
+                }
             };
             const notificationOfferFor = (item) => {
                 if (item?.kind !== 'work_offer') return null;
@@ -512,7 +516,7 @@
                 const fromBody = String(item.body || '').match(/Offer #(\d+)/);
                 const offerId = Number((fromLink || fromBody || [])[1]);
                 if (!offerId) return null;
-                return workerDirectOffers.find(offer => Number(offer.id) === offerId) || {id: offerId, status: 'pending'};
+                return workerDirectOffers.find(offer => Number(offer.id) === offerId) || null;
             };
             useEffect(() => {
                 if (!['homeowner','engineer','contractor','supplier'].includes(String(authUser?.role || '').trim().toLowerCase()) || activeTab !== 'offers') return;
@@ -953,15 +957,15 @@
                 return <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
                     <header className="sticky top-0 z-40 bg-navy-900 text-white shadow-md"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
                         <div><h1 className="text-lg font-bold">BUILD<span className="text-emerald-400">Connect</span> · Worker Portal</h1><p className="mt-1 text-xs text-slate-300">Browse projects and apply for work</p></div>
-                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="absolute right-0 top-full z-[120] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-80 overflow-y-auto">{notifications.length ? notifications.map(item => {
+                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => {setNotificationsOpen(value => !value); if (authUser?.role === 'Worker') loadWorkerProjects();}} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="absolute right-0 top-full z-[120] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-80 overflow-y-auto">{notifications.length ? notifications.map(item => {
                             const linkedOffer = notificationOfferFor(item);
                             return <div key={item.id} className={`border-b px-3 py-3 ${item.is_read ? 'opacity-80' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}>
                                 <p className="text-xs font-semibold">{item.title}</p>
                                 <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{item.body}</p>
                                 {linkedOffer && <div className="mt-2 flex flex-wrap items-center gap-2">
                                     {linkedOffer.status === 'pending' ? <>
-                                        <button type="button" onClick={() => {markNotificationRead(item); respondToDirectOffer(linkedOffer,'accepted');}} className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white">Accept offer</button>
-                                        <button type="button" onClick={() => {markNotificationRead(item); respondToDirectOffer(linkedOffer,'declined');}} className="rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700">Reject offer</button>
+                                        <button type="button" onClick={async () => {const completed = await respondToDirectOffer(linkedOffer,'accepted'); if (completed) markNotificationRead(item);}} className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white">Accept offer</button>
+                                        <button type="button" onClick={async () => {const completed = await respondToDirectOffer(linkedOffer,'declined'); if (completed) markNotificationRead(item);}} className="rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700">Reject offer</button>
                                     </> : <span className={`rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${linkedOffer.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>Offer {linkedOffer.status}</span>}
                                 </div>}
                                 <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] text-slate-400">{item.created_at ? new Date(item.created_at).toLocaleString() : ''}</span>{!item.is_read && <button type="button" onClick={() => markNotificationRead(item)} className="text-xs font-semibold text-emerald-700">Mark read</button>}</div>
@@ -1349,7 +1353,7 @@
                         </div>
                         <aside className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
                             <i data-lucide="info" className="mt-0.5 h-4 w-4 shrink-0"></i>
-                            <p><strong>Prototype status:</strong> Worker/professional profiles, offers, notifications, applications and organization workspace records are database-backed. The material price and surplus listings, waste scan and sample quotation audit are demonstrations; they do not verify live prices, contact sellers or process payments.</p>
+                            <p><strong>Prototype status:</strong> Worker/professional profiles, offers, notifications, applications, organization workspaces and SiteSentinel reports are database-backed. Dashboard sample projects and calculator assumptions are illustrative. Material prices, surplus listings, waste scan and quotation audit are demonstrations; they do not verify live prices, contact sellers or process payments.</p>
                         </aside>
                         {dashboardSummary && <section aria-label="Account overview" className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
                             {Object.entries(dashboardSummary).filter(([key]) => key !== 'role').map(([key,value]) => <div key={key} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs capitalize text-slate-500">{key.replaceAll('_',' ')}</p><p className="mt-1 text-2xl font-bold text-navy-900 dark:text-white">{value}</p></div>)}
