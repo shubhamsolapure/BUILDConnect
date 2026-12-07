@@ -757,6 +757,7 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(notifications.status_code, 200)
         offer = notifications.get_json()["items"][0]
         self.assertEqual(offer["kind"], "work_offer")
+        self.assertEqual(offer["link"], f"/worker/offers/{response.get_json()['offer_id']}")
         self.assertIn("Masonry work", offer["body"])
         self.assertIn("Pune", offer["body"])
 
@@ -795,6 +796,47 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(notifications.status_code, 200)
         self.assertTrue(any(item["kind"] == "work_offer_response" and "accepted" in item["body"]
                             for item in notifications.get_json()["items"]))
+
+    def test_homeowner_engineer_contractor_and_supplier_can_send_and_track_offers(self):
+        worker_id = self.create_user("multi-role-worker@example.test", "Worker", "approved")
+        senders = [
+            ("user@example.test", "Homeowner"),
+            ("offers-engineer@example.test", "Engineer"),
+            ("offers-contractor@example.test", "Contractor"),
+            ("offers-supplier@example.test", "supplier"),
+        ]
+        offer_ids = []
+        for index, (email, role) in enumerate(senders, start=1):
+            if email != "user@example.test":
+                self.create_user(email, role, "approved")
+            self.client.post("/api/auth/logout")
+            self.assertEqual(self.login(email).status_code, 200)
+            created = self.client.post("/api/work-offers", json={
+                "workerId": f"account-{worker_id}",
+                "offer": {"jobTitle": f"Trade work {index}", "city": "Pune", "wage": str(800 + index * 50)},
+            })
+            self.assertEqual(created.status_code, 201, f"{role}: {created.get_json()}")
+            offer_ids.append(created.get_json()["offer_id"])
+            sent = self.client.get("/api/my/sent-work-offers")
+            self.assertEqual(sent.status_code, 200, f"{role}: {sent.get_json()}")
+            self.assertTrue(any(item["id"] == offer_ids[-1] for item in sent.get_json()["items"]))
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("multi-role-worker@example.test").status_code, 200)
+        received = self.client.get("/api/my/work-offers")
+        self.assertEqual(received.status_code, 200)
+        self.assertEqual({item["id"] for item in received.get_json()["items"]}, set(offer_ids))
+        notifications = self.client.get("/api/notifications")
+        self.assertEqual(notifications.status_code, 200)
+        offer_notifications = [item for item in notifications.get_json()["items"] if item["kind"] == "work_offer"]
+        self.assertEqual(len(offer_notifications), 4)
+        self.assertTrue(all(item["link"].startswith("/worker/offers/") for item in offer_notifications))
+
+        forbidden = self.client.post("/api/work-offers", json={
+            "workerId": f"account-{worker_id}",
+            "offer": {"jobTitle": "Worker-to-worker", "city": "Pune", "wage": "800"},
+        })
+        self.assertEqual(forbidden.status_code, 403)
 
     def test_worker_directory_deduplicates_multiple_profiles_for_same_account(self):
         worker_id = self.create_user("duplicate-worker@example.test", "Worker", "approved")
