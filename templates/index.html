@@ -2105,6 +2105,19 @@
                                     <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 text-xs dark:bg-slate-800"><span className="text-slate-500">Rate / pricing:</span><span className="font-bold text-emerald-600">{p.rate}</span></div>
                                 </div>
                                 <button onClick={async () => {try {const response=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'quotation_request',target:p.name,details:{category:p.category||''}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save request.');showToast(data.message||('Quotation request saved for '+p.name+'.'));}catch(e){showToast(e.message||'Could not save request.');}}} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-emerald-600">Request Quotation</button>
+                                {p.user_id && ['Homeowner','Contractor'].includes(authUser?.role) && <button type="button" onClick={async () => {
+                                    const projectId = window.prompt('Enter the ID of your completed BUILDConnect project that lists this professional as assigned:');
+                                    if (!projectId) return;
+                                    const rating = window.prompt('Rating from 1 to 5:');
+                                    const comment = window.prompt('Write your project review:');
+                                    if (!rating || !comment) return;
+                                    try {
+                                        const response = await fetch(\`/api/professional-profiles/\${p.user_id}/reviews\`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId,rating,comment})});
+                                        const data = await response.json();
+                                        if (!response.ok) throw new Error(data.error || 'Could not submit review.');
+                                        showToast(data.message || 'Review submitted for moderation.');
+                                    } catch (error) { showToast(error.message || 'Could not submit review.'); }
+                                }} className="w-full rounded-lg border border-emerald-600 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Review completed project</button>}
                             </div>
                         ))}
                         {filtered.length === 0 && !directoryLoading && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-slate-500 md:col-span-2 lg:col-span-3">No professionals match these filters.</p>}
