@@ -1380,7 +1380,7 @@
                         {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} />}
                         {activeTab === 'calculator' && <BudgetCalculatorModule project={currentProject} showToast={showToast} setActiveTab={setActiveTab} />}
                         {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} authUser={authUser} organizations={organizations} selectedOrganizationId={selectedOrganizationId} workspaceRecords={workspaceRecords} setActiveTab={setActiveTab} loadSentDirectOffers={loadSentDirectOffers} />}
-                        {activeTab === 'profs' && <ProfessionalDirectoryModule showToast={showToast} authUser={authUser} />}
+                        {activeTab === 'profs' && <ProfessionalDirectoryModule showToast={showToast} authUser={authUser} workspaceRecords={workspaceRecords} />}
                         {activeTab === 'materials' && <MaterialPriceModule showToast={showToast} />}
                         {activeTab === 'brickwise' && <BrickWiseModule setSurplus={setSurplus} showToast={showToast} setActiveTab={setActiveTab} />}
                         {activeTab === 'surplus' && <MaterialLoopModule surplus={surplus} setSurplus={setSurplus} showToast={showToast} />}
@@ -2233,12 +2233,16 @@
         // ==========================================
         // 4. PROFESSIONAL DIRECTORY
         // ==========================================
-        function ProfessionalDirectoryModule({ showToast, authUser }) {
+        function ProfessionalDirectoryModule({ showToast, authUser, workspaceRecords = [] }) {
             const [category, setCategory] = useState('All');
             const [searchText, setSearchText] = useState('');
             const [cityFilter, setCityFilter] = useState('');
             const [registeredProfessionals, setRegisteredProfessionals] = useState([]);
             const [requestingProfessionalId, setRequestingProfessionalId] = useState(null);
+            const [reviewProfessional, setReviewProfessional] = useState(null);
+            const [reviewForm, setReviewForm] = useState({project_id:'',rating:5,comment:''});
+            const [reviewSubmitting, setReviewSubmitting] = useState(false);
+            const [reviewError, setReviewError] = useState('');
             const [directoryLoading, setDirectoryLoading] = useState(true);
             const [directoryError, setDirectoryError] = useState('');
             const [editing, setEditing] = useState(false);
@@ -2287,6 +2291,27 @@
 
             return (
                 <div className="space-y-6">
+                    {reviewProfessional && <div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/60 p-4" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!reviewSubmitting)setReviewProfessional(null);}}>
+                        <section role="dialog" aria-modal="true" aria-labelledby="professional-review-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+                            <div className="flex items-start justify-between gap-3"><div><h3 id="professional-review-title" className="text-lg font-bold">Review {reviewProfessional.name}</h3><p className="mt-1 text-xs text-slate-500">Reviews are checked by an Admin before they appear publicly.</p></div><button type="button" disabled={reviewSubmitting} onClick={()=>setReviewProfessional(null)} aria-label="Close review form" className="rounded-lg border px-2.5 py-1.5 text-sm">✕</button></div>
+                            {reviewError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{reviewError}</p>}
+                            <form onSubmit={async event=>{event.preventDefault();setReviewError('');setReviewSubmitting(true);try{const response=await fetch(`/api/professional-profiles/${reviewProfessional.user_id}/reviews`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:reviewForm.project_id,rating:Number(reviewForm.rating),comment:reviewForm.comment.trim()})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not submit review.');showToast(data.message||'Review submitted for moderation.');setReviewProfessional(null);}catch(error){setReviewError(error.message||'Could not submit review.');}finally{setReviewSubmitting(false);}}} className="mt-4 space-y-3">
+                                <label className="block text-sm font-medium">Completed project
+                                    <select required value={reviewForm.project_id} onChange={event=>setReviewForm({...reviewForm,project_id:event.target.value})} className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950">
+                                        <option value="">Select completed project</option>
+                                        {(workspaceRecords || []).filter(record=>record.record_type==='project' && String(record.payload?.status||'').toLowerCase()==='completed' && Array.isArray(record.payload?.professional_user_ids) && record.payload.professional_user_ids.map(String).includes(String(reviewProfessional.user_id))).map(record=><option key={record.id} value={record.id}>{record.title}</option>)}
+                                    </select>
+                                </label>
+                                <label className="block text-sm font-medium">Rating
+                                    <select value={reviewForm.rating} onChange={event=>setReviewForm({...reviewForm,rating:event.target.value})} className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950"><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Average</option><option value="2">2 — Below expectations</option><option value="1">1 — Poor</option></select>
+                                </label>
+                                <label className="block text-sm font-medium">Project review
+                                    <textarea required maxLength="1000" rows="4" value={reviewForm.comment} onChange={event=>setReviewForm({...reviewForm,comment:event.target.value})} placeholder="Describe your experience working with this professional…" className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950"/>
+                                </label>
+                                <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end"><button type="button" disabled={reviewSubmitting} onClick={()=>setReviewProfessional(null)} className="rounded-lg border px-4 py-2.5 text-sm font-semibold">Cancel</button><button type="submit" disabled={reviewSubmitting||!reviewForm.project_id||!reviewForm.comment.trim()} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{reviewSubmitting?'Submitting…':'Submit review'}</button></div>
+                            </form>
+                        </section>
+                    </div>}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
                         <div>
                             <h2 className="text-xl font-bold flex items-center gap-2"><i data-lucide="briefcase" className="w-6 h-6 text-emerald-500"></i><span>Professional Directory & Hiring Marketplace</span></h2>
@@ -2329,26 +2354,13 @@
                                         <div><h3 className="text-sm font-bold">{p.name}</h3><span className="block text-xs font-medium text-emerald-600">{p.category}</span><span className="text-[11px] text-slate-400">{p.city} • {Number(p.exp || 0) > 0 ? p.exp + ' Yrs Exp' : 'Experience not added'}</span></div>
                                     </div>
                                     {p.verified && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700"><i data-lucide="badge-check" className="h-3 w-3"></i> Admin verified</span>}
-                                    {p.user_id && <p className="text-[10px] text-slate-400">Account ID: {p.user_id}</p>}
                                     {p.rating && <p className="text-xs text-amber-600">★ {p.rating} · approved project reviews</p>}
                                     {p.specialty && <p className="text-xs font-medium text-slate-500">{p.specialty}</p>}
                                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">{p.bio}</p>
                                     <div className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 text-xs dark:bg-slate-800"><span className="text-slate-500">Rate / pricing:</span><span className="font-bold text-emerald-600">{p.rate}</span></div>
                                 </div>
                                 <button type="button" disabled={requestingProfessionalId === p.user_id} onClick={async () => {setRequestingProfessionalId(p.user_id || p.id);try {const response=await fetch('/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'professional_enquiry',target:p.name,details:{category:p.category||'',city:p.city||'',specialty:p.specialty||''}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not record this enquiry.');showToast('Enquiry recorded for Admin follow-up. '+p.name+' has not been notified.');}catch(e){showToast(e.message||'Could not record this enquiry.');}finally{setRequestingProfessionalId(null);}}} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 dark:bg-emerald-600">{requestingProfessionalId === (p.user_id || p.id) ? 'Recording…' : 'Record enquiry'}</button>
-                                {p.user_id && ['Homeowner','Contractor'].includes(authUser?.role) && <button type="button" onClick={async () => {
-                                    const projectId = window.prompt('Enter the ID of your completed BUILDConnect project that lists this professional as assigned:');
-                                    if (!projectId) return;
-                                    const rating = window.prompt('Rating from 1 to 5:');
-                                    const comment = window.prompt('Write your project review:');
-                                    if (!rating || !comment) return;
-                                    try {
-                                        const response = await fetch(`/api/professional-profiles/${p.user_id}/reviews`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId,rating,comment})});
-                                        const data = await response.json();
-                                        if (!response.ok) throw new Error(data.error || 'Could not submit review.');
-                                        showToast(data.message || 'Review submitted for moderation.');
-                                    } catch (error) { showToast(error.message || 'Could not submit review.'); }
-                                }} className="w-full rounded-lg border border-emerald-600 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Review completed project</button>}
+                                {p.user_id && ['Homeowner','Contractor'].includes(authUser?.role) && (workspaceRecords || []).some(record => record.record_type === 'project' && String(record.payload?.status || '').toLowerCase() === 'completed' && Array.isArray(record.payload?.professional_user_ids) && record.payload.professional_user_ids.map(String).includes(String(p.user_id))) && <button type="button" onClick={() => {setReviewError('');setReviewForm({project_id:'',rating:5,comment:''});setReviewProfessional(p);}} className="w-full rounded-lg border border-emerald-600 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Review completed project</button>}
                             </div>
                         ))}
                         {filtered.length === 0 && !directoryLoading && !directoryError && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-slate-500 md:col-span-2 lg:col-span-3">No approved professionals match these filters yet. New Engineer and Supplier profiles appear after approval.</p>}
