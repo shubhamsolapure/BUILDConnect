@@ -1304,18 +1304,18 @@
                     <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none sticky top-16 z-30 shadow-sm">
                         <div className="max-w-7xl mx-auto px-4 flex items-center space-x-1 sm:space-x-2 py-2">
                             {[
-                                { id: 'home', label: 'Dashboard Overview', icon: 'layout-dashboard' },
-                                { id: 'calculator', label: 'Budget Calculator', icon: 'calculator' },
-                                { id: 'workforce', label: 'Worker Recruitment', icon: 'users' },
-                                { id: 'profs', label: 'Professional Directory', icon: 'briefcase' },
-                                { id: 'materials', label: 'Material Prices', icon: 'shopping-bag' },
-                                { id: 'brickwise', label: 'BrickWise Waste', icon: 'recycle' },
-                                { id: 'surplus', label: 'MaterialLoop Exchange', icon: 'repeat' },
-                                { id: 'sentinel', label: 'Site Issues', icon: 'alert-triangle' },
-                                { id: 'planproof', label: 'Quotation Checker', icon: 'file-check' },
-                                { id: 'aquabuild', label: 'AquaBuild Planner', icon: 'droplet' },
-                                ...(['homeowner','engineer','contractor','supplier'].includes(String(authUser?.role || '').trim().toLowerCase()) ? [{ id: 'offers', label: 'Offers Sent', icon: 'send' }] : []),
-                            ].map(tab => (
+                                { id: 'home', label: 'Dashboard', icon: 'layout-dashboard', roles: ['homeowner','contractor','engineer','supplier','admin'] },
+                                { id: 'calculator', label: 'Budget Calculator', icon: 'calculator', roles: ['homeowner','contractor','engineer','admin'] },
+                                { id: 'workforce', label: 'Find Workers', icon: 'users', roles: ['homeowner','contractor','engineer','supplier','admin'] },
+                                { id: 'profs', label: 'Professional Directory', icon: 'briefcase', roles: ['homeowner','contractor','engineer','supplier','admin'] },
+                                { id: 'materials', label: 'Material Price Guide', icon: 'shopping-bag', roles: ['homeowner','contractor','engineer','supplier','admin'] },
+                                { id: 'brickwise', label: 'BrickWise Demo', icon: 'recycle', roles: ['homeowner','contractor','admin'] },
+                                { id: 'surplus', label: 'MaterialLoop Demo', icon: 'repeat', roles: ['homeowner','contractor','supplier','admin'] },
+                                { id: 'sentinel', label: 'Site Issues', icon: 'alert-triangle', roles: ['homeowner','contractor','engineer','admin'] },
+                                { id: 'planproof', label: 'Quotation Demo', icon: 'file-check', roles: ['homeowner','contractor','engineer','admin'] },
+                                { id: 'aquabuild', label: 'AquaBuild Planner', icon: 'droplet', roles: ['homeowner','contractor','engineer','admin'] },
+                                { id: 'offers', label: 'Offers Sent', icon: 'send', roles: ['homeowner','engineer','contractor','supplier'] },
+                            ].filter(tab => tab.roles.includes(String(authUser?.role || '').trim().toLowerCase())).map(tab => (
                                 <button
                                     key={tab.id}
                                     onClick={() => setActiveTab(tab.id)}
@@ -1345,6 +1345,10 @@
                                 Project: <strong className="text-slate-700 dark:text-slate-200">{currentProject.name}</strong> ({currentProject.location})
                             </span>
                         </div>
+                        <aside className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+                            <i data-lucide="info" className="mt-0.5 h-4 w-4 shrink-0"></i>
+                            <p><strong>Prototype status:</strong> Worker/professional profiles, offers, notifications, applications and organization workspace records are database-backed. The material price and surplus listings, waste scan and sample quotation audit are demonstrations; they do not verify live prices, contact sellers or process payments.</p>
+                        </aside>
                         {dashboardSummary && <section aria-label="Account overview" className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
                             {Object.entries(dashboardSummary).filter(([key]) => key !== 'role').map(([key,value]) => <div key={key} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-xs capitalize text-slate-500">{key.replaceAll('_',' ')}</p><p className="mt-1 text-2xl font-bold text-navy-900 dark:text-white">{value}</p></div>)}
                         </section>}
