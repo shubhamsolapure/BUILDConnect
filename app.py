@@ -1666,8 +1666,9 @@ def send_work_notification(phone, channel, body, template_vars=None):
 @app.post('/api/work-offers')
 @login_required
 def create_work_offer():
-    if g.current_user['role'] not in {'Homeowner', 'Engineer', 'Contractor'}:
-        return jsonify(error='Only homeowners, engineers, or contractors can send work offers.'), 403
+    sender_role = str(g.current_user.get('role') or '').strip().casefold()
+    if sender_role not in {'homeowner', 'engineer', 'contractor', 'supplier'}:
+        return jsonify(error='Work offers can be sent by approved Homeowner, Engineer, Contractor, or Supplier accounts. Worker accounts can receive and respond to offers.'), 403
     data = request.get_json(silent=True) or {}
     worker_id = str(data.get('workerId', '')).strip()
     offer = data.get('offer') or {}
@@ -1710,7 +1711,10 @@ def create_work_offer():
                          (g.current_user['id'], worker_user_id, job_title, city, wage, stamp, stamp))
         offer_record_id = cur.fetchone()['id']
         body = f'Offer #{offer_record_id} from {g.current_user["name"]}: {job_title}. Location: {city}. Daily wage: ₹{wage}. Open Worker Portal > Work Offers to accept or decline.'
-        create_user_notification(db, worker_user_id, 'New work offer', body, kind='work_offer', link='/')
+        create_user_notification(
+            db, worker_user_id, 'New work offer', body,
+            kind='work_offer', link=f'/worker/offers/{offer_record_id}'
+        )
         db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
                    ('work_offer_in_app', json.dumps({'offer_id': offer_record_id, 'worker_user_id': worker_user_id, 'sender_user_id': g.current_user['id']}), stamp))
     return jsonify(ok=True, status='created', offer_id=offer_record_id,
@@ -1734,7 +1738,7 @@ def list_my_direct_work_offers():
 @app.patch('/api/my/work-offers/<int:offer_id>')
 @login_required
 def respond_to_direct_work_offer(offer_id):
-    if g.current_user['role'] != 'Worker':
+    if str(g.current_user.get('role') or '').strip().casefold() != 'worker':
         return jsonify(error='Worker access required.'), 403
     data = request.get_json(silent=True) or {}
     status = str(data.get('status', '')).strip().lower()
@@ -1752,9 +1756,11 @@ def respond_to_direct_work_offer(offer_id):
             return jsonify(error='Work offer not found.'), 404
         if offer['status'] != 'pending':
             return jsonify(error='You have already responded to this offer.'), 409
-        db.execute('''UPDATE direct_work_offers SET status=?,response_note=?,updated_at=?
-                      WHERE id=? AND worker_user_id=? AND status='pending' ''',
-                   (status, response_note, stamp, offer_id, g.current_user['id']))
+        updated = db.execute('''UPDATE direct_work_offers SET status=?,response_note=?,updated_at=?
+                                WHERE id=? AND worker_user_id=? AND status='pending' ''',
+                             (status, response_note, stamp, offer_id, g.current_user['id']))
+        if updated.rowcount != 1:
+            return jsonify(error='This offer has already been answered. Refresh your offers to see the latest status.'), 409
         message = f'{g.current_user["name"]} {status} your offer #{offer_id}: {offer["job_title"]} in {offer["city"]} (₹{offer["wage"]}/day).'
         if response_note:
             message += f' Worker note: {response_note}'
@@ -1769,8 +1775,9 @@ def respond_to_direct_work_offer(offer_id):
 @app.get('/api/my/sent-work-offers')
 @login_required
 def list_my_sent_work_offers():
-    if g.current_user['role'] not in {'Homeowner', 'Engineer', 'Contractor'}:
-        return jsonify(error='Hiring account access required.'), 403
+    sender_role = str(g.current_user.get('role') or '').strip().casefold()
+    if sender_role not in {'homeowner', 'engineer', 'contractor', 'supplier'}:
+        return jsonify(error='Only Homeowner, Engineer, Contractor, or Supplier accounts can view sent work offers.'), 403
     with connect_db() as db:
         rows = db.execute('''SELECT o.id,o.job_title,o.city,o.wage,o.status,o.response_note,o.created_at,o.updated_at,
                                     w.name AS worker_name
