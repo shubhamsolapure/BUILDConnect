@@ -1391,11 +1391,13 @@
                                 ⚠️ Approximate Estimates Only
                             </span>
                             <button 
-                                onClick={() => showToast("Exported PDF summary report to downloads.")}
+                                type="button"
+                                onClick={() => window.print()}
+                                title="Open the browser print dialog, then choose Save as PDF."
                                 className="bg-navy-800 hover:bg-navy-700 text-white text-xs px-3 py-2 rounded-lg flex items-center gap-1.5"
                             >
-                                <i data-lucide="download" className="w-3.5 h-3.5"></i>
-                                <span>Export Report</span>
+                                <i data-lucide="printer" className="w-3.5 h-3.5"></i>
+                                <span>Print / Save PDF</span>
                             </button>
                         </div>
                     </div>
