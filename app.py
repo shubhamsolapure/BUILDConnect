@@ -1765,7 +1765,7 @@ def respond_to_direct_work_offer(offer_id):
         if response_note:
             message += f' Worker note: {response_note}'
         create_user_notification(db, offer['sender_user_id'], 'Worker ' + status + ' your offer', message,
-                                 kind='work_offer_response', link='/')
+                                 kind='work_offer_response', link='/offers')
         db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
                    ('work_offer_response', json.dumps({'offer_id': offer_id, 'worker_user_id': g.current_user['id'],
                                                         'sender_user_id': offer['sender_user_id'], 'status': status}), stamp))
