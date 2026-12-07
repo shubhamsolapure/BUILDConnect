@@ -501,6 +501,13 @@ def approve_user(user_id):
         cur = db.execute("UPDATE users SET status='approved' WHERE id=? AND role!='Admin' AND status='pending'", (user_id,))
     if cur.rowcount != 1:
         return jsonify(error='Pending user not found.'), 404
+    with connect_db() as db:
+        create_user_notification(db, user_id, 'BUILDConnect account approved',
+                                 'Your account is approved. You can now sign in.', 'account', '/')
+        db.execute(
+            'INSERT INTO admin_audit_log(admin_user_id,action,target_type,target_id,details,created_at) VALUES(?,?,?,?,?,?)',
+            (g.current_user['id'], 'approve_user', 'user', user_id, 'Account approval', now())
+        )
     return jsonify(ok=True, message='User approved.')
 
 
