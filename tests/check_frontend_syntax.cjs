@@ -13,8 +13,8 @@ if (template !== rootHtml) {
     throw new Error('index.html is out of sync with templates/index.html. Sync the root copy after editing the Flask-served template.');
 }
 
-const babelScripts = [...template.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
-    .filter(([, attributes]) => /\\btype\\s*=\\s*["']text\\/babel["']/i.test(attributes));
+const babelScripts = [...template.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter(([, attributes]) => /\btype\s*=\s*["']text\/babel["']/i.test(attributes));
 
 if (babelScripts.length === 0) {
     throw new Error('No <script type="text/babel"> frontend script was found.');
@@ -27,7 +27,7 @@ for (const [index, match] of babelScripts.entries()) {
         plugins: ['jsx'],
         errorRecovery: false,
     });
-    process.stdout.write('Parsed React JSX block ' + (index + 1) + ' successfully.\\n');
+    process.stdout.write('Parsed React JSX block ' + (index + 1) + ' successfully.\n');
 }
 
-process.stdout.write('Root HTML matches the Flask template. Frontend syntax check passed.\\n');
+process.stdout.write('Root HTML matches the Flask template. Frontend syntax check passed.\n');
