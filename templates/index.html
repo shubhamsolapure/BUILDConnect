@@ -1801,6 +1801,8 @@
             const [invitingWorkerId, setInvitingWorkerId] = useState(null);
             const assignableProjects = (workspaceRecords || []).filter(record => record.record_type === 'project');
             const canInviteWorkers = ['Homeowner', 'Contractor', 'Engineer'].includes(authUser?.role);
+            const selectedWorkspaceRole = (organizations || []).find(org => String(org.id) === String(selectedOrganizationId))?.membership_role;
+            const canInviteInWorkspace = canInviteWorkers && ['org_owner', 'org_admin', 'editor'].includes(selectedWorkspaceRole);
             const inviteWorkerToProject = async (worker) => {
                 const projectId = projectChoiceByWorker[worker.user_id];
                 if (!worker.user_id || !projectId) { showToast('Select a project before sending the invitation.'); return; }
@@ -1992,11 +1994,11 @@
                                         <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
                                             {canInviteWorkers && w.user_id && <div className="flex flex-col gap-2">
                                                 <label className="text-[11px] font-semibold text-slate-500">Invite this account to a project</label>
-                                                <select value={projectChoiceByWorker[w.user_id] || ''} onChange={e=>setProjectChoiceByWorker(current=>({...current,[w.user_id]:e.target.value}))} disabled={!selectedOrganizationId || assignableProjects.length === 0} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-950">
-                                                    <option value="">{!selectedOrganizationId ? 'Create a workspace first' : assignableProjects.length ? 'Select your project' : 'No projects in selected workspace'}</option>
+                                                <select value={projectChoiceByWorker[w.user_id] || ''} onChange={e=>setProjectChoiceByWorker(current=>({...current,[w.user_id]:e.target.value}))} disabled={!canInviteInWorkspace || !selectedOrganizationId || assignableProjects.length === 0} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-950">
+                                                    <option value="">{!selectedOrganizationId ? 'Create a workspace first' : !canInviteInWorkspace ? 'Owner, admin or editor access required' : assignableProjects.length ? 'Select your project' : 'No projects in selected workspace'}</option>
                                                     {assignableProjects.map(project => <option key={project.id} value={String(project.id)}>{project.title}</option>)}
                                                 </select>
-                                                <button type="button" disabled={!projectChoiceByWorker[w.user_id] || !selectedOrganizationId || invitingWorkerId === w.user_id} onClick={() => inviteWorkerToProject(w)} className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{invitingWorkerId === w.user_id ? 'Sending invitation…' : 'Invite to project'}</button>
+                                                <button type="button" disabled={!projectChoiceByWorker[w.user_id] || !canInviteInWorkspace || !selectedOrganizationId || invitingWorkerId === w.user_id} onClick={() => inviteWorkerToProject(w)} className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{invitingWorkerId === w.user_id ? 'Sending invitation…' : 'Invite to project'}</button>
                                             </div>}
                                             {w.profile_complete !== false && <button
                                                 onClick={async () => {
