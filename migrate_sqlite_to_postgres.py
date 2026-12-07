@@ -29,12 +29,16 @@ TABLES = (
     "organizations",
     "organization_members",
     "worker_profiles",
+    "worker_profile_links",
     "professional_profiles",
     "notifications",
     "professional_reviews",
     "admin_audit_log",
     "workspace_records",
     "project_applications",
+    "project_assignments",
+    "direct_work_offers",
+    "site_issues",
     "app_state",
     "requests",
     "api_events",
@@ -51,6 +55,9 @@ SERIAL_TABLES = (
     "admin_audit_log",
     "workspace_records",
     "project_applications",
+    "project_assignments",
+    "direct_work_offers",
+    "site_issues",
     "requests",
     "api_events",
     "work_offers",
@@ -68,6 +75,8 @@ def main() -> None:
             row["name"]
             for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
+        # Only require the baseline legacy tables; newer workflow tables are optional
+        # in old SQLite backups and are skipped if they do not exist.
         required = {"users", "app_state", "requests", "api_events"}
         missing = required - source_tables
         if missing:
