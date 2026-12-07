@@ -628,5 +628,62 @@ class SecurityRegressionTests(unittest.TestCase):
         visible = self.client.get(f"/api/professional-profiles/{engineer_id}/reviews")
         self.assertEqual(len(visible.get_json()["items"]), 1)
 
+    def test_project_owner_can_invite_worker_and_worker_can_accept(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization("Assignment Workspace")
+        project = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "House masonry", "payload": {"location": "Pune"}},
+        )
+        self.assertEqual(project.status_code, 201, project.get_json())
+        worker_id = self.create_user("assigned-worker@example.test", "Worker", "approved")
+        invited = self.client.post(
+            f"/api/organizations/{organization_id}/projects/{project.get_json()['id']}/assign",
+            json={"assignee_user_id": worker_id, "message": "Please review the masonry work."},
+        )
+        self.assertEqual(invited.status_code, 201, invited.get_json())
+        self.assertEqual(self.client.get("/api/notifications").get_json()["unread_count"], 1)
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("assigned-worker@example.test").status_code, 200)
+        assignments = self.client.get("/api/my/assignments")
+        self.assertEqual(assignments.status_code, 200, assignments.get_json())
+        assignment = assignments.get_json()["items"][0]
+        self.assertEqual(assignment["status"], "pending")
+        self.assertEqual(assignment["project_title"], "House masonry")
+        accepted = self.client.patch(
+            f"/api/my/assignments/{assignment['id']}", json={"status": "accepted"}
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.get_json())
+        self.assertEqual(self.client.patch(
+            f"/api/my/assignments/{assignment['id']}", json={"status": "declined"}
+        ).status_code, 409)
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login().status_code, 200)
+        workspace_assignments = self.client.get(f"/api/organizations/{organization_id}/assignments")
+        self.assertEqual(workspace_assignments.status_code, 200)
+        self.assertEqual(workspace_assignments.get_json()["items"][0]["status"], "accepted")
+
+    def test_project_assignment_rejects_unapproved_and_wrong_role_accounts(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        project = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Test project", "payload": {}},
+        )
+        pending_worker = self.create_user("pending-assignment@example.test", "Worker", "pending")
+        rejected = self.client.post(
+            f"/api/organizations/{organization_id}/projects/{project.get_json()['id']}/assign",
+            json={"assignee_user_id": pending_worker},
+        )
+        self.assertEqual(rejected.status_code, 404)
+        homeowner = self.create_user("other-homeowner@example.test", "Homeowner", "approved")
+        rejected_role = self.client.post(
+            f"/api/organizations/{organization_id}/projects/{project.get_json()['id']}/assign",
+            json={"assignee_user_id": homeowner},
+        )
+        self.assertEqual(rejected_role.status_code, 404)
+
 if __name__ == "__main__":
     unittest.main()
