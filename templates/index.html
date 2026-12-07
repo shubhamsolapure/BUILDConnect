@@ -349,6 +349,8 @@
             const [procurementSubmitting, setProcurementSubmitting] = useState(false);
             const [workerProjects, setWorkerProjects] = useState([]);
             const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
+            const [workerProfileForm, setWorkerProfileForm] = useState({phone:'', trade:'Masonry', skills:'', exp:0, city:'', wage:0, teamSize:1, availability:'Immediate'});
+            const [workerProfileSaving, setWorkerProfileSaving] = useState(false);
             const [workerApplications, setWorkerApplications] = useState([]);
             const [workerAssignments, setWorkerAssignments] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
@@ -372,6 +374,12 @@
                     setWorkspaceError(error.message || 'Could not load workspaces.');
                 }
             };
+
+            useEffect(() => {
+                if (authUser?.role === 'Worker' && authUser.phone) {
+                    setWorkerProfileForm(current => ({...current, phone: current.phone || authUser.phone}));
+                }
+            }, [authUser]);
 
             const readWorkerApiResponse = async (response, endpointLabel) => {
                 const responseText = await response.text();
@@ -403,6 +411,28 @@
                 } catch (e) { setWorkerProjectsError(e.message || 'Could not load available projects.'); }
                 finally { setWorkerProjectsLoading(false); }
             };
+            const saveMyWorkerProfile = async (event) => {
+                event.preventDefault();
+                setWorkerProjectsError(''); setWorkerProjectsNotice(''); setWorkerProfileSaving(true);
+                try {
+                    const response = await fetch('/api/worker-profiles', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            name: authUser?.name || '', phone: workerProfileForm.phone,
+                            trade: workerProfileForm.trade, skills: workerProfileForm.skills,
+                            exp: Number(workerProfileForm.exp), city: workerProfileForm.city,
+                            wage: Number(workerProfileForm.wage), teamSize: Number(workerProfileForm.teamSize),
+                            availability: workerProfileForm.availability, notifyChannel: 'sms', notifyConsent: false
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save your worker profile.');
+                    await loadWorkerProjects();
+                    setWorkerProjectsNotice(data.message || 'Your worker profile is now visible in the workforce directory.');
+                } catch (error) { setWorkerProjectsError(error.message || 'Could not save your worker profile.'); }
+                finally { setWorkerProfileSaving(false); }
+            };
+
             const applyToWorkerProject = async (project) => {
                 const message = window.prompt('Optional message to the project owner:', '');
                 if (message === null) return;
@@ -881,8 +911,37 @@
                                 <div><p className="text-xs text-slate-500">Team size</p><p className="font-semibold">{workerOwnProfile.teamSize}</p></div>
                                 <div className="sm:col-span-2 lg:col-span-3"><p className="text-xs text-slate-500">Skills</p><p className="font-semibold">{(workerOwnProfile.skills || []).join(', ') || 'Not specified'}</p></div>
                             </div> : <div className="mt-4 rounded-xl border border-dashed p-4">
-                                <p className="font-semibold">No worker profile is linked to this account yet.</p>
-                                <p className="mt-1 text-sm text-slate-500">If you already registered a profile, sign in with the same mobile number used on that profile and refresh. Your account and worker profile should not need to be registered twice.</p>
+                                <p className="font-semibold">Complete your Worker Profile</p>
+                                <p className="mt-1 text-sm text-slate-500">Your Worker account is active, but employers need your trade, location and work details before they can find you. Save this profile once; it will be linked to your login account and shown in the Worker Directory.</p>
+                                <form onSubmit={saveMyWorkerProfile} className="mt-4 grid gap-3 sm:grid-cols-2">
+                                    <label className="text-sm font-medium">Mobile number
+                                        <input required value={workerProfileForm.phone} onChange={e=>setWorkerProfileForm({...workerProfileForm,phone:e.target.value})} placeholder="10-digit mobile or +91 number" className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium">Trade
+                                        <select value={workerProfileForm.trade} onChange={e=>setWorkerProfileForm({...workerProfileForm,trade:e.target.value})} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950">
+                                            <option>Masonry</option><option>Bar Bending</option><option>Plumbing</option><option>Painting</option><option>Electrical</option><option>Carpentry</option><option>General labour</option><option>Other</option>
+                                        </select>
+                                    </label>
+                                    <label className="text-sm font-medium">City
+                                        <input required maxLength="100" value={workerProfileForm.city} onChange={e=>setWorkerProfileForm({...workerProfileForm,city:e.target.value})} placeholder="e.g. Pune" className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium">Experience (years)
+                                        <input required type="number" min="0" max="70" value={workerProfileForm.exp} onChange={e=>setWorkerProfileForm({...workerProfileForm,exp:e.target.value})} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium">Expected daily wage (₹)
+                                        <input required type="number" min="0" max="10000000" value={workerProfileForm.wage} onChange={e=>setWorkerProfileForm({...workerProfileForm,wage:e.target.value})} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium">Team size
+                                        <input required type="number" min="1" max="10000" value={workerProfileForm.teamSize} onChange={e=>setWorkerProfileForm({...workerProfileForm,teamSize:e.target.value})} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium sm:col-span-2">Skills
+                                        <input maxLength="1000" value={workerProfileForm.skills} onChange={e=>setWorkerProfileForm({...workerProfileForm,skills:e.target.value})} placeholder="e.g. brickwork, plastering, tiling" className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
+                                    <label className="text-sm font-medium">Availability
+                                        <select value={workerProfileForm.availability} onChange={e=>setWorkerProfileForm({...workerProfileForm,availability:e.target.value})} className="mt-1 w-full rounded-lg border bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"><option>Immediate</option><option>Within a week</option><option>Available soon</option><option>Busy</option></select>
+                                    </label>
+                                    <div className="flex items-end"><button type="submit" disabled={workerProfileSaving} className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{workerProfileSaving ? 'Saving profile…' : 'Save and publish profile'}</button></div>
+                                </form>
                             </div>}
                         </section>
                         <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-900 dark:bg-slate-900">
@@ -1198,7 +1257,7 @@
                         {/* MODULE SWITCHING */}
                         {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} />}
                         {activeTab === 'calculator' && <BudgetCalculatorModule project={currentProject} showToast={showToast} setActiveTab={setActiveTab} />}
-                        {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} />}
+                        {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} authUser={authUser} organizations={organizations} selectedOrganizationId={selectedOrganizationId} workspaceRecords={workspaceRecords} />}
                         {activeTab === 'profs' && <ProfessionalDirectoryModule showToast={showToast} authUser={authUser} />}
                         {activeTab === 'materials' && <MaterialPriceModule showToast={showToast} />}
                         {activeTab === 'brickwise' && <BrickWiseModule setSurplus={setSurplus} showToast={showToast} setActiveTab={setActiveTab} />}
@@ -1722,7 +1781,7 @@
         // ==========================================
         // 3. WORKFORCE RECRUITMENT MODULE
         // ==========================================
-        function WorkforceModule({ workers, setWorkers, showToast, shortlisted, setShortlisted }) {
+        function WorkforceModule({ workers, setWorkers, showToast, shortlisted, setShortlisted, authUser, organizations, selectedOrganizationId, workspaceRecords }) {
             useEffect(() => {
                 fetch('/api/worker-profiles').then(response => {
                     if (!response.ok) throw new Error('Could not load saved worker profiles.');
@@ -1738,6 +1797,25 @@
             const [subTab, setSubTab] = useState('find'); // find, register, requests
             const [tradeFilter, setTradeFilter] = useState('All');
             const [cityFilter, setCityFilter] = useState('All');
+            const [projectChoiceByWorker, setProjectChoiceByWorker] = useState({});
+            const [invitingWorkerId, setInvitingWorkerId] = useState(null);
+            const assignableProjects = (workspaceRecords || []).filter(record => record.record_type === 'project');
+            const canInviteWorkers = ['Homeowner', 'Contractor', 'Engineer'].includes(authUser?.role);
+            const inviteWorkerToProject = async (worker) => {
+                const projectId = projectChoiceByWorker[worker.user_id];
+                if (!worker.user_id || !projectId) { showToast('Select a project before sending the invitation.'); return; }
+                setInvitingWorkerId(worker.user_id);
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/projects/${projectId}/assign`, {
+                        method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({assignee_user_id: worker.user_id, message: 'You have been invited to this project through the BUILDConnect Workforce Directory.'})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not invite this worker.');
+                    showToast('Project invitation sent to ' + worker.name + '. They can accept or decline it after logging in.');
+                } catch (error) { showToast(error.message || 'Could not invite this worker.'); }
+                finally { setInvitingWorkerId(null); }
+            };
             
             // Worker Registration Form State
             const [regForm, setRegForm] = useState({
@@ -1877,22 +1955,22 @@
                                                             <span className="bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5 rounded">Registered</span>
                                                         )}
                                                     </div>
-                                                    <span className="text-xs text-emerald-600 font-semibold">{w.trade} Tradesman</span>
+                                                    <span className="text-xs text-emerald-600 font-semibold">{w.profile_complete === false ? 'Worker account · Profile incomplete' : w.trade + ' Tradesman'}</span>
                                                 </div>
                                                 <div className="text-right">
                                                     <span className="text-xs text-slate-400 block">Expected Wage</span>
-                                                    <span className="font-bold text-sm text-navy-900 dark:text-emerald-400">₹{w.wage} / day</span>
+                                                    <span className="font-bold text-sm text-navy-900 dark:text-emerald-400">{w.profile_complete === false ? 'Not provided' : '₹' + Number(w.wage || 0).toLocaleString('en-IN') + ' / day'}</span>
                                                 </div>
                                             </div>
 
                                             <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
                                                 <div className="flex items-center gap-2">
                                                     <i data-lucide="briefcase" className="w-3.5 h-3.5 text-slate-400"></i>
-                                                    <span>{w.exp} Years Experience</span>
+                                                    <span>{w.profile_complete === false ? 'Experience not provided' : w.exp + ' Years Experience'}</span>
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     <i data-lucide="map-pin" className="w-3.5 h-3.5 text-slate-400"></i>
-                                                    <span>{w.city} Area</span>
+                                                    <span>{w.city || 'Location not provided'} Area</span>
                                                 </div>
                                                 {w.user_id && <div className="flex items-center gap-2 text-[10px] text-slate-400"><span>Account ID: {w.user_id}</span></div>}
                                                 <div className="flex items-center gap-2">
@@ -1903,7 +1981,7 @@
 
                                             {/* Skill Pills */}
                                             <div className="flex flex-wrap gap-1 pt-1">
-                                                {w.skills.map((s, idx) => (
+                                                {(w.skills || []).map((s, idx) => (
                                                     <span key={idx} className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] px-2 py-0.5 rounded">
                                                         {s}
                                                     </span>
@@ -1911,8 +1989,16 @@
                                             </div>
                                         </div>
 
-                                        <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
-                                            <button 
+                                        <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                            {canInviteWorkers && w.user_id && <div className="flex flex-col gap-2">
+                                                <label className="text-[11px] font-semibold text-slate-500">Invite this account to a project</label>
+                                                <select value={projectChoiceByWorker[w.user_id] || ''} onChange={e=>setProjectChoiceByWorker(current=>({...current,[w.user_id]:e.target.value}))} disabled={!selectedOrganizationId || assignableProjects.length === 0} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs dark:border-slate-700 dark:bg-slate-950">
+                                                    <option value="">{!selectedOrganizationId ? 'Create a workspace first' : assignableProjects.length ? 'Select your project' : 'No projects in selected workspace'}</option>
+                                                    {assignableProjects.map(project => <option key={project.id} value={String(project.id)}>{project.title}</option>)}
+                                                </select>
+                                                <button type="button" disabled={!projectChoiceByWorker[w.user_id] || !selectedOrganizationId || invitingWorkerId === w.user_id} onClick={() => inviteWorkerToProject(w)} className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{invitingWorkerId === w.user_id ? 'Sending invitation…' : 'Invite to project'}</button>
+                                            </div>}
+                                            {w.profile_complete !== false && <button
                                                 onClick={async () => {
                                                     if (!w.notifyConsent) { showToast(`${w.name} has not opted in to SMS/WhatsApp work offers.`); return; }
                                                     const jobTitle = window.prompt('Work title (e.g. Masonry for house construction):');
@@ -1928,10 +2014,11 @@
                                                         showToast(`Notification submitted to Twilio for ${w.name}. Provider status: ${result.status}.`);
                                                     } catch (err) { showToast(`Offer not sent: ${err.message}`); }
                                                 }}
-                                                className="flex-1 bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
+                                                className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
                                             >
                                                 Send SMS / WhatsApp Offer
-                                            </button>
+                                            </button>}
+                                            {canInviteWorkers && !w.user_id && <p className="text-[11px] text-slate-500">This legacy profile has no linked Worker login, so in-app project invitations are unavailable.</p>}
                                         </div>
                                     </div>
                                 ))}
