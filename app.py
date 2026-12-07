@@ -680,19 +680,57 @@ def worker_profile_json(row):
 @app.get('/api/worker-profiles')
 @login_required
 def list_worker_profiles():
-    # The directory is available only to approved, logged-in users.
+    """List existing workforce profiles plus approved Worker accounts.
+    A Worker account is listed even before its detailed profile is completed,
+    and receives its real account ID so workspace invitations reach the right user.
+    """
     with connect_db() as db:
-        rows = db.execute('''SELECT id,created_by AS user_id,name,phone,trade,skills,exp,city,wage,team_size,
-                                    availability,notify_channel,notify_consent,created_at
-                             FROM worker_profiles ORDER BY id DESC LIMIT 1000''').fetchall()
+        rows = db.execute('''SELECT wp.id, wp.name, wp.phone, wp.trade, wp.skills, wp.exp, wp.city,
+                                    wp.wage, wp.team_size, wp.availability, wp.notify_channel,
+                                    wp.notify_consent, wp.created_at,
+                                    (SELECT u.id FROM users u
+                                     WHERE u.role='Worker' AND u.status='approved'
+                                       AND (u.id=wp.created_by OR (u.phone IS NOT NULL AND u.phone=wp.phone))
+                                     ORDER BY CASE WHEN u.id=wp.created_by THEN 0 ELSE 1 END, u.id
+                                     LIMIT 1) AS user_id
+                             FROM worker_profiles wp ORDER BY wp.id DESC LIMIT 1000''').fetchall()
+        accounts = db.execute('''SELECT u.id, u.name FROM users u
+                                WHERE u.role='Worker' AND u.status='approved'
+                                  AND NOT EXISTS (SELECT 1 FROM worker_profiles wp
+                                                  WHERE wp.created_by=u.id
+                                                     OR (u.phone IS NOT NULL AND wp.phone=u.phone))
+                                ORDER BY LOWER(u.name), u.id LIMIT 1000''').fetchall()
     items = []
     for row in rows:
         item = worker_profile_json(row)
         item['id'] = 'profile-' + str(item['id'])
+        item['user_id'] = row['user_id']
         item['teamSize'] = item.pop('team_size')
         item['notifyChannel'] = item.pop('notify_channel')
         item['notifyConsent'] = bool(item.pop('notify_consent'))
+        item['profile_complete'] = True
         items.append(item)
+    for account in accounts:
+        items.append({
+            'id': 'account-' + str(account['id']),
+            'user_id': account['id'],
+            'name': account['name'],
+            'phone': '',
+            'trade': 'Profile incomplete',
+            'skills': [],
+            'exp': 0,
+            'city': 'Location not provided',
+            'wage': 0,
+            'teamSize': 1,
+            'availability': 'Complete profile',
+            'notifyChannel': 'sms',
+            'notifyConsent': False,
+            'created_at': '',
+            'verified': False,
+            'rating': None,
+            'status': 'Profile incomplete',
+            'profile_complete': False,
+        })
     return jsonify(items=items)
 
 
