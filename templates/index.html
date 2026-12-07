@@ -953,7 +953,7 @@
                                     {notificationsOpen && <div className="absolute right-0 top-full z-[110] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                                         <div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><span className="text-xs text-slate-500">{unreadNotifications} unread</span></div>
                                         <div className="max-h-80 overflow-y-auto">
-                                            {notifications.length ? notifications.map(item => <button key={item.id} type="button" onClick={() => markNotificationRead(item)} className={\`block w-full border-b px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 \${item.is_read ? 'opacity-70' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}\`}>
+                                            {notifications.length ? notifications.map(item => <button key={item.id} type="button" onClick={() => markNotificationRead(item)} className={`block w-full border-b px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${item.is_read ? 'opacity-70' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}>
                                                 <span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{item.body}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span>
                                             </button>) : <p className="p-4 text-xs text-slate-500">No notifications yet.</p>}
                                         </div>
@@ -1242,7 +1242,7 @@
             useEffect(() => { refresh(); }, []);
             const verify = async (userId) => {
                 try {
-                    const response = await fetch(\`/api/admin/users/\${userId}/verify\`, {method:'POST'});
+                    const response = await fetch(`/api/admin/users/${userId}/verify`, {method:'POST'});
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Verification failed.');
                     showToast(data.message || 'Professional verified.'); await refresh();
@@ -1250,7 +1250,7 @@
             };
             const approveReview = async (reviewId) => {
                 try {
-                    const response = await fetch(\`/api/admin/reviews/\${reviewId}/approve\`, {method:'POST'});
+                    const response = await fetch(`/api/admin/reviews/${reviewId}/approve`, {method:'POST'});
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Could not approve review.');
                     showToast('Review approved and published.'); await refresh();
@@ -2069,7 +2069,7 @@
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Browse approved Engineers and Material Suppliers. Account contact details remain private.</p>
                         </div>
                         <div className="flex flex-wrap gap-2 text-xs">
-                            {['All', 'Architect', 'Civil Engineer', 'Contractor', 'Material Supplier'].map(c => <button key={c} onClick={() => setCategory(c)} className={\`px-3 py-1.5 rounded-lg transition \${category === c ? 'bg-navy-900 text-white dark:bg-emerald-600' : 'bg-slate-200 dark:bg-slate-800'}\`}>{c}</button>)}
+                            {['All', 'Architect', 'Civil Engineer', 'Contractor', 'Material Supplier'].map(c => <button key={c} onClick={() => setCategory(c)} className={`px-3 py-1.5 rounded-lg transition ${category === c ? 'bg-navy-900 text-white dark:bg-emerald-600' : 'bg-slate-200 dark:bg-slate-800'}`}>{c}</button>)}
                         </div>
                     </div>
 
@@ -2119,7 +2119,7 @@
                                     const comment = window.prompt('Write your project review:');
                                     if (!rating || !comment) return;
                                     try {
-                                        const response = await fetch(\`/api/professional-profiles/\${p.user_id}/reviews\`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId,rating,comment})});
+                                        const response = await fetch(`/api/professional-profiles/${p.user_id}/reviews`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:projectId,rating,comment})});
                                         const data = await response.json();
                                         if (!response.ok) throw new Error(data.error || 'Could not submit review.');
                                         showToast(data.message || 'Review submitted for moderation.');
