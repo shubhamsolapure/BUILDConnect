@@ -23,7 +23,7 @@ class SecurityRegressionTests(unittest.TestCase):
     def setUp(self):
         self.client = buildconnect.app.test_client()
         with buildconnect.connect_db() as db:
-            for table in ("professional_reviews", "notifications", "direct_work_offers", "admin_audit_log", "project_assignments", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "worker_profile_links", "worker_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
+            for table in ("professional_reviews", "notifications", "site_issues", "direct_work_offers", "admin_audit_log", "project_assignments", "project_applications", "workspace_records", "organization_members", "organizations", "professional_profiles", "worker_profile_links", "worker_profiles", "auth_attempts", "app_state", "requests", "api_events", "work_offers", "users"):
                 db.execute(f"DELETE FROM {table}")
         self.admin_id = self.create_user("admin@example.test", "Admin", "approved")
         self.user_id = self.create_user("user@example.test", "Homeowner", "approved")
@@ -840,6 +840,51 @@ class SecurityRegressionTests(unittest.TestCase):
             "offer": {"jobTitle": "Worker-to-worker", "city": "Pune", "wage": "800"},
         })
         self.assertEqual(forbidden.status_code, 403)
+
+    def test_site_issue_reports_are_private_and_admin_status_updates_notify_reporter(self):
+        self.assertEqual(self.login().status_code, 200)
+        created = self.client.post("/api/my/site-issues", json={
+            "title": "Water seepage near bathroom duct",
+            "description": "Damp patch observed near the second-floor duct.",
+            "category": "Water seepage",
+            "site_location": "Pune site",
+            "priority": "High",
+        })
+        self.assertEqual(created.status_code, 201, created.get_json())
+        issue_id = created.get_json()["item"]["id"]
+        own_list = self.client.get("/api/my/site-issues")
+        self.assertEqual(own_list.status_code, 200)
+        self.assertEqual([item["id"] for item in own_list.get_json()["items"]], [issue_id])
+
+        other_homeowner = self.create_user("other-site-owner@example.test", "Homeowner", "approved")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("other-site-owner@example.test").status_code, 200)
+        other_list = self.client.get("/api/my/site-issues")
+        self.assertEqual(other_list.status_code, 200)
+        self.assertEqual(other_list.get_json()["items"], [])
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        admin_list = self.client.get("/api/admin/site-issues")
+        self.assertEqual(admin_list.status_code, 200, admin_list.get_json())
+        self.assertTrue(any(item["id"] == issue_id and item["reporter_name"] == "Test User"
+                            for item in admin_list.get_json()["items"]))
+        updated = self.client.patch(f"/api/admin/site-issues/{issue_id}", json={"status": "reviewing"})
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login().status_code, 200)
+        own_list = self.client.get("/api/my/site-issues")
+        self.assertEqual(own_list.get_json()["items"][0]["status"], "reviewing")
+        notifications = self.client.get("/api/notifications")
+        self.assertTrue(any(item["kind"] == "site_issue_update" and "reviewing" in item["body"]
+                            for item in notifications.get_json()["items"]))
+
+    def test_worker_cannot_submit_site_issue_reports(self):
+        self.create_user("site-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login("site-worker@example.test").status_code, 200)
+        self.assertEqual(self.client.get("/api/my/site-issues").status_code, 403)
+        self.assertEqual(self.client.post("/api/my/site-issues", json={"title": "Blocked"}).status_code, 403)
 
     def test_worker_directory_deduplicates_multiple_profiles_for_same_account(self):
         worker_id = self.create_user("duplicate-worker@example.test", "Worker", "approved")
