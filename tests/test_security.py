@@ -72,6 +72,37 @@ class SecurityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_admin_can_approve_pending_account_and_then_it_can_log_in(self):
+        pending_id = self.create_user("pending-engineer@example.test", "Engineer", "pending")
+
+        blocked = self.client.post(
+            "/api/auth/login",
+            json={"email": "pending-engineer@example.test", "password": "test-password-123"},
+        )
+        self.assertEqual(blocked.status_code, 403)
+
+        self.assertEqual(self.login("admin@example.test").status_code, 200)
+        approved = self.client.post(f"/api/admin/users/{pending_id}/approve")
+        self.assertEqual(approved.status_code, 200, approved.get_json())
+
+        self.client.post("/api/auth/logout")
+        allowed = self.client.post(
+            "/api/auth/login",
+            json={"email": "pending-engineer@example.test", "password": "test-password-123"},
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.get_json())
+        self.assertEqual(allowed.get_json()["user"]["role"], "Engineer")
+
+    def test_non_admin_cannot_approve_pending_account(self):
+        pending_id = self.create_user("awaiting@example.test", "Worker", "pending")
+        self.assertEqual(self.login().status_code, 200)
+
+        response = self.client.post(f"/api/admin/users/{pending_id}/approve")
+        self.assertEqual(response.status_code, 403)
+        with buildconnect.connect_db() as db:
+            row = db.execute("SELECT status FROM users WHERE id=?", (pending_id,)).fetchone()
+        self.assertEqual(row["status"], "pending")
+
     def test_pending_account_cannot_log_in(self):
         self.create_user("pending@example.test", "Worker", "pending")
         response = self.client.post(
