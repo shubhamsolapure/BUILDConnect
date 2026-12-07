@@ -1918,10 +1918,17 @@
             const [subTab, setSubTab] = useState('find'); // find, register, requests
             const [tradeFilter, setTradeFilter] = useState('All');
             const [cityFilter, setCityFilter] = useState('All');
+            const [workerSearch, setWorkerSearch] = useState('');
+            const [offerWorker, setOfferWorker] = useState(null);
+            const [offerForm, setOfferForm] = useState({jobTitle:'', city:'', wage:''});
+            const [offerSubmitting, setOfferSubmitting] = useState(false);
+            const [offerError, setOfferError] = useState('');
             const [projectChoiceByWorker, setProjectChoiceByWorker] = useState({});
             const [invitingWorkerId, setInvitingWorkerId] = useState(null);
             const assignableProjects = (workspaceRecords || []).filter(record => record.record_type === 'project');
-            const canInviteWorkers = ['homeowner', 'contractor', 'engineer', 'supplier'].includes(String(authUser?.role || '').trim().toLowerCase());
+            const currentRole = String(authUser?.role || '').trim().toLowerCase();
+            const canSendWorkOffers = ['homeowner', 'contractor', 'engineer', 'supplier'].includes(currentRole);
+            const canInviteWorkers = ['homeowner', 'contractor', 'engineer'].includes(currentRole);
             const selectedWorkspaceRole = (organizations || []).find(org => String(org.id) === String(selectedOrganizationId))?.membership_role;
             const canInviteInWorkspace = canInviteWorkers && ['org_owner', 'org_admin', 'editor'].includes(selectedWorkspaceRole);
             const inviteWorkerToProject = async (worker) => {
@@ -1940,6 +1947,50 @@
                 finally { setInvitingWorkerId(null); }
             };
             
+            const openWorkOfferForm = (worker) => {
+                setOfferError('');
+                setOfferWorker(worker);
+                setOfferForm({
+                    jobTitle: worker.trade && worker.trade !== 'Profile incomplete' ? worker.trade + ' work' : '',
+                    city: worker.city && worker.city !== 'Location not provided' ? worker.city : '',
+                    wage: worker.wage ? String(worker.wage) : ''
+                });
+            };
+            const submitWorkOffer = async (event) => {
+                event.preventDefault();
+                if (!offerWorker) return;
+                setOfferError('');
+                setOfferSubmitting(true);
+                try {
+                    const response = await fetch('/api/work-offers', {
+                        method:'POST',
+                        headers:{'Content-Type':'application/json','Accept':'application/json'},
+                        body:JSON.stringify({
+                            workerId: offerWorker.id,
+                            offer:{
+                                jobTitle:offerForm.jobTitle.trim(),
+                                city:offerForm.city.trim(),
+                                wage:String(offerForm.wage).trim()
+                            }
+                        })
+                    });
+                    const textBody = await response.text();
+                    let result = {};
+                    try { result = textBody ? JSON.parse(textBody) : {}; }
+                    catch (_) { throw new Error('The server returned an unreadable response (HTTP ' + response.status + '). Check whether Render has deployed the latest version.'); }
+                    if (!response.ok) throw new Error(result.error || 'Could not send offer (HTTP ' + response.status + ').');
+                    if (result.status !== 'created' || !result.offer_id) throw new Error('The server did not confirm that the offer was saved.');
+                    setOfferWorker(null);
+                    await loadSentDirectOffers();
+                    setActiveTab('offers');
+                    showToast('Offer sent to ' + offerWorker.name + '. Track its response on Offers Sent.');
+                } catch (error) {
+                    setOfferError(error.message || 'Could not send this offer.');
+                } finally {
+                    setOfferSubmitting(false);
+                }
+            };
+
             // Worker Registration Form State
             const [regForm, setRegForm] = useState({
                 fullName: '',
@@ -1988,14 +2039,45 @@
                 }
             };
 
-            const filteredWorkers = workers.filter(w => {
+            const activeDirectoryWorkers = workers.filter(worker => Boolean(worker.user_id));
+            const availableTrades = [...new Set(activeDirectoryWorkers.map(worker => worker.trade).filter(Boolean))].sort();
+            const availableCities = [...new Set(activeDirectoryWorkers.map(worker => worker.city).filter(city => city && city !== 'Location not provided'))].sort();
+            const normalizedWorkerSearch = workerSearch.trim().toLowerCase();
+            const filteredWorkers = activeDirectoryWorkers.filter(w => {
                 const matchTrade = tradeFilter === 'All' || w.trade === tradeFilter;
                 const matchCity = cityFilter === 'All' || w.city === cityFilter;
-                return matchTrade && matchCity;
+                const searchable = [w.name, w.trade, w.city, ...(Array.isArray(w.skills) ? w.skills : [])].join(' ').toLowerCase();
+                const matchSearch = !normalizedWorkerSearch || searchable.includes(normalizedWorkerSearch);
+                return matchTrade && matchCity && matchSearch;
             });
 
             return (
                 <div className="space-y-6">
+                    {offerWorker && <div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/60 p-4" role="presentation" onMouseDown={event => {if (event.target === event.currentTarget && !offerSubmitting) setOfferWorker(null);}}>
+                        <section role="dialog" aria-modal="true" aria-labelledby="send-worker-offer-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+                            <div className="flex items-start justify-between gap-3">
+                                <div><h2 id="send-worker-offer-title" className="text-lg font-bold">Send work offer</h2><p className="mt-1 text-sm text-slate-500">To {offerWorker.name}. The offer will appear in their Worker Portal and your Offers Sent page.</p></div>
+                                <button type="button" disabled={offerSubmitting} onClick={() => setOfferWorker(null)} aria-label="Close offer form" className="rounded-lg border px-2.5 py-1.5 text-sm">✕</button>
+                            </div>
+                            {offerError && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{offerError}</p>}
+                            <form onSubmit={submitWorkOffer} className="mt-4 space-y-3">
+                                <label className="block text-sm font-medium">Work title
+                                    <input required maxLength="120" value={offerForm.jobTitle} onChange={event => setOfferForm({...offerForm,jobTitle:event.target.value})} placeholder="e.g. Masonry for residential construction" className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950"/>
+                                </label>
+                                <label className="block text-sm font-medium">Work location / city
+                                    <input required maxLength="100" value={offerForm.city} onChange={event => setOfferForm({...offerForm,city:event.target.value})} placeholder="e.g. Pune" className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950"/>
+                                </label>
+                                <label className="block text-sm font-medium">Daily wage (₹)
+                                    <input required type="number" min="0" max="10000000" step="1" value={offerForm.wage} onChange={event => setOfferForm({...offerForm,wage:event.target.value})} placeholder="e.g. 850" className="mt-1 w-full rounded-lg border p-3 text-sm dark:bg-slate-950"/>
+                                </label>
+                                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                                    <button type="button" disabled={offerSubmitting} onClick={() => setOfferWorker(null)} className="rounded-lg border px-4 py-2.5 text-sm font-semibold">Cancel</button>
+                                    <button type="submit" disabled={offerSubmitting} className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{offerSubmitting ? 'Sending…' : 'Send offer'}</button>
+                                </div>
+                                <p className="text-xs text-slate-500">This sends an in-app offer only. No SMS or WhatsApp message is sent.</p>
+                            </form>
+                        </section>
+                    </div>}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
                         <div>
                             <h2 className="text-xl font-bold flex items-center gap-2">
@@ -2013,7 +2095,7 @@
                                 onClick={() => setSubTab('find')}
                                 className={`px-3 py-1.5 rounded-md transition ${subTab === 'find' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
                             >
-                                Find Workers ({workers.length})
+                                Find Workers ({activeDirectoryWorkers.length})
                             </button>
                             <button type="button" onClick={() => { setRegistrationError(''); setSubTab('register'); }}
                                 className={`px-3 py-1.5 rounded-md transition ${subTab === 'register' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
@@ -2025,9 +2107,13 @@
                     {/* SUB TAB 1: FIND WORKERS */}
                     {subTab === 'find' && (
                         <div className="space-y-4">
+                            <p className="text-xs text-slate-500">Only approved Worker accounts are listed. Sample/demo worker profiles are excluded from hiring.</p>
                             
                             {/* FILTERS */}
                             <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center gap-4 text-xs">
+                                <label className="min-w-[220px] flex-1 text-slate-500 font-medium">Search workers
+                                    <input type="search" value={workerSearch} onChange={event => setWorkerSearch(event.target.value)} placeholder="Name, trade, skill or city…" className="mt-1 w-full rounded-lg border bg-slate-50 p-2 text-sm dark:bg-slate-800"/>
+                                </label>
                                 <div className="flex items-center gap-2">
                                     <span className="text-slate-500 font-medium">Trade:</span>
                                     <select 
@@ -2036,10 +2122,7 @@
                                         className="bg-slate-50 dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700"
                                     >
                                         <option value="All">All Trades</option>
-                                        <option value="Masonry">Masonry</option>
-                                        <option value="Bar Bending">Bar Bending & Steel</option>
-                                        <option value="Plumbing">Plumbing</option>
-                                        <option value="Painting">Painting</option>
+                                        {availableTrades.map(trade => <option key={trade} value={trade}>{trade}</option>)}
                                     </select>
                                 </div>
 
@@ -2051,14 +2134,14 @@
                                         className="bg-slate-50 dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700"
                                     >
                                         <option value="All">All Cities</option>
-                                        <option value="Pune">Pune</option>
-                                        <option value="Mumbai">Mumbai</option>
-                                        <option value="Bengaluru">Bengaluru</option>
+                                        {availableCities.map(city => <option key={city} value={city}>{city}</option>)}
                                     </select>
                                 </div>
                             </div>
 
+                            <div className="flex items-center justify-between text-xs text-slate-500"><span>{filteredWorkers.length} matching Worker account(s)</span><button type="button" onClick={() => {setTradeFilter('All');setCityFilter('All');setWorkerSearch('');}} className="font-semibold text-emerald-700">Clear filters</button></div>
                             {/* WORKER CARDS GRID */}
+                            {filteredWorkers.length === 0 ? <div className="rounded-xl border border-dashed bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900"><p className="font-semibold">No approved Worker accounts match these filters.</p><p className="mt-1 text-xs text-slate-500">Workers must register, complete account approval and create a linked profile before appearing here.</p></div> :
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 {filteredWorkers.map(w => (
                                     <div key={w.id} className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm hover:border-emerald-500 transition flex flex-col justify-between">
@@ -2092,8 +2175,7 @@
                                                     <i data-lucide="map-pin" className="w-3.5 h-3.5 text-slate-400"></i>
                                                     <span>{w.city || 'Location not provided'} Area</span>
                                                 </div>
-                                                {w.user_id && <div className="flex items-center gap-2 text-[10px] text-slate-400"><span>Account ID: {w.user_id}</span></div>}
-                                                <div className="flex items-center gap-2">
+                                                    <div className="flex items-center gap-2">
                                                     <i data-lucide="users" className="w-3.5 h-3.5 text-slate-400"></i>
                                                     <span>{w.teamSize > 1 ? `Team of ${w.teamSize} Workers` : 'Individual Skilled Worker'}</span>
                                                 </div>
@@ -2110,35 +2192,19 @@
                                         </div>
 
                                         <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                                            {canInviteWorkers && w.user_id && <button
-                                                type="button"
-                                                onClick={async () => {
-                                                    const jobTitle = window.prompt('Work title (e.g. Masonry for house construction):');
-                                                    if (!jobTitle || !jobTitle.trim()) return;
-                                                    const city = window.prompt('Work location / city:', w.city || '');
-                                                    if (!city || !city.trim()) return;
-                                                    const wage = window.prompt('Daily wage in INR:', String(w.wage || ''));
-                                                    if (wage === null || !String(wage).trim()) return;
-                                                    try {
-                                                        const response = await fetch('/api/work-offers', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({workerId:w.id, offer:{jobTitle:jobTitle.trim(), city:city.trim(), wage:String(wage).trim()}})});
-                                                        const responseText = await response.text();
-                                                        let result = {};
-                                                        try { result = responseText ? JSON.parse(responseText) : {}; }
-                                                        catch (_) { throw new Error('The server returned an unreadable response (HTTP ' + response.status + '). Check that the latest Render deployment is active.'); }
-                                                        if (!response.ok) throw new Error(result.error || 'Could not send offer (HTTP ' + response.status + ').');
-                                                        if (result.status !== 'created' || !result.offer_id) throw new Error('The server did not confirm that the offer was saved. Please refresh and try again.');
-                                                        await loadSentDirectOffers();
-                                                        setActiveTab('offers');
-                                                        showToast('Offer sent to ' + w.name + '. You can track its response in Offers Sent.');
-                                                    } catch (err) { showToast('Offer not sent: ' + err.message); }
-                                                }}
-                                                className="w-full bg-navy-900 dark:bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:opacity-90 transition"
-                                            >Send Offer</button>}
-                                            {canInviteWorkers && !w.user_id && <p className="text-[11px] text-slate-500">This legacy profile has no linked Worker login, so in-app project invitations are unavailable.</p>}
+                                            {canSendWorkOffers && w.user_id && <button type="button" onClick={() => openWorkOfferForm(w)} className="w-full rounded-lg bg-navy-900 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-700">Send work offer</button>}
+                                            {canSendWorkOffers && !w.user_id && <p className="text-[11px] text-slate-500">This listing is not linked to an approved Worker login, so in-app offers are unavailable.</p>}
+                                            {canInviteInWorkspace && w.user_id && assignableProjects.length > 0 && <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                                                <select aria-label={'Project for ' + w.name} value={projectChoiceByWorker[w.user_id] || ''} onChange={event => setProjectChoiceByWorker({...projectChoiceByWorker,[w.user_id]:event.target.value})} className="min-w-0 rounded-lg border p-2 text-xs dark:bg-slate-950">
+                                                    <option value="">Select project to invite</option>
+                                                    {assignableProjects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+                                                </select>
+                                                <button type="button" disabled={invitingWorkerId === w.user_id || !projectChoiceByWorker[w.user_id]} onClick={() => inviteWorkerToProject(w)} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">{invitingWorkerId === w.user_id ? 'Inviting…' : 'Invite'}</button>
+                                            </div>}
                                         </div>
                                     </div>
                                 ))}
-                            </div>
+                            </div>}
                         </div>
                     )}
 
