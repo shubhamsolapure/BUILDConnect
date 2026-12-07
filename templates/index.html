@@ -36,8 +36,8 @@
     </script>
     
     <!-- React & React DOM -->
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     
     <!-- Babel JS compiler -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -1425,12 +1425,7 @@
                                 </div>
                             </div>
                             <div className="pt-4 border-t border-navy-900 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs">
-                                <p>© 2026 BUILDConnect India Platform. Built for EDI Demonstration.</p>
-                                <div className="flex items-center gap-4">
-                                    <span className="hover:underline cursor-pointer">Privacy Policy</span>
-                                    <span className="hover:underline cursor-pointer">Terms of Service</span>
-                                    <span className="hover:underline cursor-pointer">Worker Code of Ethics</span>
-                                </div>
+                                <p>© 2026 BUILDConnect India Platform · EDI Demonstration. Privacy and legal documents are not yet published.</p>
                             </div>
                         </div>
                     </footer>
@@ -1996,7 +1991,6 @@
                 });
                 return () => { cancelled = true; };
             }, [setWorkers]);
-            const [subTab, setSubTab] = useState('find'); // find, register, requests
             const [tradeFilter, setTradeFilter] = useState('All');
             const [cityFilter, setCityFilter] = useState('All');
             const [workerSearch, setWorkerSearch] = useState('');
@@ -2072,54 +2066,6 @@
                 }
             };
 
-            // Worker Registration Form State
-            const [regForm, setRegForm] = useState({
-                fullName: '',
-                phone: '',
-                trade: 'Masonry',
-                skills: '',
-                exp: 5,
-                city: 'Pune',
-                wage: 800,
-                teamSize: 1,
-                availability: 'Immediate',
-            });
-
-            // Handle New Registration
-            const [registering, setRegistering] = useState(false);
-            const [registrationError, setRegistrationError] = useState('');
-            const handleWorkerRegister = async (e) => {
-                e.preventDefault();
-                setRegistrationError('');
-                if (!regForm.fullName.trim() || !regForm.phone.trim()) {
-                    setRegistrationError('Please enter the worker name and mobile number.');
-                    return;
-                }
-                setRegistering(true);
-                try {
-                    const response = await fetch('/api/worker-profiles', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({
-                            name: regForm.fullName, phone: regForm.phone, trade: regForm.trade,
-                            skills: regForm.skills, exp: regForm.exp, city: regForm.city, wage: regForm.wage,
-                            teamSize: regForm.teamSize, availability: regForm.availability
-                        })
-                    });
-                    const data = await response.json();
-                    if (!response.ok) throw new Error(data.error || 'Could not save worker profile.');
-                    const profile = data.item;
-                    setWorkers(current => [profile, ...current.filter(worker => String(worker.id) !== String(profile.id))]);
-                    showToast(data.message || 'Worker profile saved successfully.');
-                    setRegForm({fullName:'', phone:'', trade:'Masonry', skills:'', exp:5, city:'Pune', wage:800, teamSize:1, availability:'Immediate'});
-                    setSubTab('find');
-                } catch (error) {
-                    setRegistrationError(error.message || 'Could not save worker profile. Please try again.');
-                } finally {
-                    setRegistering(false);
-                }
-            };
-
             const activeDirectoryWorkers = workers.filter(worker => Boolean(worker.user_id));
             const availableTrades = [...new Set(activeDirectoryWorkers.map(worker => worker.trade).filter(Boolean))].sort();
             const availableCities = [...new Set(activeDirectoryWorkers.map(worker => worker.city).filter(city => city && city !== 'Location not provided'))].sort();
@@ -2170,24 +2116,10 @@
                             </p>
                         </div>
 
-                        {/* SUB TAB CONTROLS */}
-                        <div className="flex bg-slate-200 dark:bg-slate-800 p-1 rounded-lg text-xs font-semibold">
-                            <button 
-                                onClick={() => setSubTab('find')}
-                                className={`px-3 py-1.5 rounded-md transition ${subTab === 'find' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}
-                            >
-                                Find Workers ({activeDirectoryWorkers.length})
-                            </button>
-                            <button type="button" onClick={() => { setRegistrationError(''); setSubTab('register'); }}
-                                className={`px-3 py-1.5 rounded-md transition ${subTab === 'register' ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-emerald-400 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
-                                Register Worker
-                            </button>
-                        </div>
                     </div>
 
                     {/* SUB TAB 1: FIND WORKERS */}
-                    {subTab === 'find' && (
-                        <div className="space-y-4">
+                    <div className="space-y-4">
                             <p className="text-xs text-slate-500">Only approved Worker accounts are listed. Sample/demo worker profiles are excluded from hiring.</p>
                             
                             {/* FILTERS */}
@@ -2287,99 +2219,9 @@
                                 ))}
                             </div>}
                         </div>
-                    )}
-
-                    {/* SUB TAB 2: REGISTER AS WORKER */}
-                    {subTab === 'register' && (
-                        <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                            {registrationError && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{registrationError}</div>}
-                            <p className="mb-4 text-xs text-slate-500">Saved profiles appear in the workforce directory for signed-in, approved users. Your contact number is displayed on the profile card.</p>
-                            <h3 className="font-bold text-lg mb-1">Worker Registration Portal</h3>
-                            <p className="text-xs text-slate-500 mb-4">Register your construction skills to receive work opportunities directly from homeowners and contractors.</p>
-                            
-                            <form onSubmit={handleWorkerRegister} className="space-y-4 text-xs">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block font-medium mb-1">Full Name *</label>
-                                        <input 
-                                            type="text" 
-                                            required
-                                            value={regForm.fullName}
-                                            onChange={(e) => setRegForm({...regForm, fullName: e.target.value})}
-                                            placeholder="e.g. Santosh Shinde"
-                                            className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block font-medium mb-1">Mobile Number *</label>
-                                        <input 
-                                            type="tel" 
-                                            required
-                                            value={regForm.phone}
-                                            onChange={(e) => setRegForm({...regForm, phone: e.target.value})}
-                                            placeholder="+91 98000 00000"
-                                            className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                    <div>
-                                        <label className="block font-medium mb-1">Primary Trade</label>
-                                        <select 
-                                            value={regForm.trade}
-                                            onChange={(e) => setRegForm({...regForm, trade: e.target.value})}
-                                            className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                        >
-                                            <option value="Masonry">Masonry</option>
-                                            <option value="Bar Bending">Bar Bending</option>
-                                            <option value="Plumbing">Plumbing</option>
-                                            <option value="Electrical">Electrical</option>
-                                            <option value="Painting">Painting</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block font-medium mb-1">Experience (Years)</label>
-                                        <input 
-                                            type="number" 
-                                            value={regForm.exp}
-                                            onChange={(e) => setRegForm({...regForm, exp: e.target.value})}
-                                            className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block font-medium mb-1">Expected Daily Wage (₹)</label>
-                                        <input 
-                                            type="number" 
-                                            value={regForm.wage}
-                                            onChange={(e) => setRegForm({...regForm, wage: e.target.value})}
-                                            className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block font-medium mb-1">Specific Skill Set (comma separated)</label>
-                                    <input 
-                                        type="text" 
-                                        value={regForm.skills}
-                                        onChange={(e) => setRegForm({...regForm, skills: e.target.value})}
-                                        placeholder="e.g. Plastering, AAC Blockwork, Curing"
-                                        className="w-full bg-slate-50 dark:bg-slate-800 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
-                                    />
-                                </div>
+                    </div>
 
 
-
-                                <button 
-                                    type="submit"
-                                    className="w-full bg-emerald-500 hover:bg-emerald-600 text-navy-950 font-bold py-3 rounded-lg text-sm transition shadow"
-                                >
-                                    Complete Worker Profile Registration
-                                </button>
-                            </form>
-                        </div>
-                    )}
 
                 </div>
             );
