@@ -126,6 +126,17 @@
           *, *::before, *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
         }
 
+
+        /* Modern professional dashboards */
+        .bc-dashboard-hero { position:relative; isolation:isolate; overflow:hidden; background:radial-gradient(circle at 88% 10%,rgba(16,185,129,.26),transparent 28%),linear-gradient(115deg,#102a43 0%,#183e5c 58%,#0f766e 120%); }
+        .bc-dashboard-hero:after { content:""; position:absolute; z-index:-1; width:19rem; height:19rem; right:-7rem; bottom:-12rem; border:1px solid rgba(255,255,255,.15); border-radius:50%; box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025); }
+        .bc-dashboard-overview { background-image:linear-gradient(120deg,rgba(15,118,110,.035),transparent 45%); }
+        .bc-metric-card { transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease; }
+        .bc-metric-card:hover { transform:translateY(-2px); border-color:#99f6e4; box-shadow:0 12px 28px rgba(15,23,42,.07); }
+        .bc-action-row { transition:background-color .16s ease,border-color .16s ease,transform .16s ease; }
+        .bc-action-row:hover { transform:translateY(-1px); }
+        @media(max-width:640px){ .bc-dashboard-overview { padding:1rem; } .bc-dashboard-hero { border-radius:1rem; } }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
@@ -1382,7 +1393,7 @@
                                     <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : item.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{item.status}</span>
                                 </article>)}</div>}
                         </section>}
-                        {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} />}
+                        {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} authUser={authUser} dashboardSummary={dashboardSummary} />}
                         {activeTab === 'calculator' && <BudgetCalculatorModule project={currentProject} showToast={showToast} setActiveTab={setActiveTab} />}
                         {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} authUser={authUser} organizations={organizations} selectedOrganizationId={selectedOrganizationId} workspaceRecords={workspaceRecords} setActiveTab={setActiveTab} loadSentDirectOffers={loadSentDirectOffers} />}
                         {activeTab === 'profs' && <ProfessionalDirectoryModule showToast={showToast} authUser={authUser} workspaceRecords={workspaceRecords} />}
@@ -1590,7 +1601,35 @@
             }, []);
 
             return (
-                <div className="space-y-8">
+                <div className="space-y-6">
+                <section className="bc-dashboard-overview rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+                        <div className="max-w-2xl">
+                            <p className="text-xs font-semibold uppercase tracking-[.16em] text-emerald-700 dark:text-emerald-400">{authUser?.role || 'Member'} workspace</p>
+                            <h2 className="mt-2 text-2xl font-bold tracking-tight text-navy-900 dark:text-white sm:text-3xl">Welcome back, {authUser?.name?.split(' ')[0] || 'to BUILDConnect'}.</h2>
+                            <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">{({Homeowner:'Plan your build, coordinate professionals and keep your project activity moving.',Contractor:'Coordinate your workforce, manage project activity and keep work organised.',Engineer:'Manage project assignments, support site quality and connect with construction teams.',Supplier:'Connect with construction teams and manage your professional presence.',Admin:'Monitor platform activity, account approvals and community trust.'})[authUser?.role] || 'Your construction workspace and account activity at a glance.'}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {[
+                                ...(authUser?.role !== 'Supplier' ? [{label:'Find workers',tab:'workforce',icon:'users'}] : [{label:'Professional directory',tab:'profs',icon:'contact-round'}]),
+                                ...(authUser?.role === 'Homeowner' || authUser?.role === 'Contractor' || authUser?.role === 'Engineer' ? [{label:'Estimate budget',tab:'calculator',icon:'calculator'}] : []),
+                                ...(authUser?.role === 'Admin' ? [{label:'Review workers',tab:'workforce',icon:'shield-check'}] : [])
+                            ].map(action=><button key={action.label} type="button" onClick={()=>setActiveTab(action.tab)} className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-navy-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"><i data-lucide={action.icon} className="h-4 w-4"></i>{action.label}</button>)}
+                        </div>
+                    </div>
+                    <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {Object.entries(dashboardSummary || {}).filter(([key])=>key!=='role').map(([key,value],index)=><article key={key} className="bc-metric-card rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700 dark:bg-slate-800/60"><div className="flex items-center justify-between gap-2"><p className="text-xs font-medium capitalize text-slate-500 dark:text-slate-400">{key.replaceAll('_',' ')}</p><i data-lucide={['users','bell','shield-check','clipboard-check'][index%4]} className="h-4 w-4 text-emerald-700 dark:text-emerald-400"></i></div><p className="mt-2 text-2xl font-bold tracking-tight text-navy-900 dark:text-white">{value}</p><p className="mt-1 text-[10px] text-slate-500">Live account summary</p></article>)}
+                    </div>
+                    <div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                        {[
+                            {label:'Workforce directory',desc:'Find approved workers and teams',tab:'workforce',icon:'users'},
+                            {label:'Professional network',desc:'Browse engineers and suppliers',tab:'profs',icon:'contact-round'},
+                            {label:'Notifications',desc:'Review updates on your account',tab:null,icon:'bell'},
+                            {label:'Site issue tracking',desc:'Review and report site concerns',tab:'sentinel',icon:'clipboard-list'}
+                        ].filter(item=>item.tab!=='sentinel'||['Homeowner','Contractor','Engineer','Admin'].includes(authUser?.role)).map(item=><button key={item.label} type="button" onClick={()=>item.tab?setActiveTab(item.tab):document.querySelector('[data-bc-notifications]')?.click()} className="bc-action-row flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-emerald-400 hover:bg-emerald-50/50 dark:border-slate-700 dark:hover:bg-emerald-950/20"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"><i data-lucide={item.icon} className="h-4 w-4"></i></span><span className="min-w-0"><strong className="block text-xs text-slate-800 dark:text-slate-100">{item.label}</strong><span className="mt-0.5 block text-[10px] text-slate-500">{item.desc}</span></span></button>)}
+                    </div>
+                </section>
+
                     
                     {/* HERO BANNER */}
                     <div className="relative rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-slate-900 text-white p-6 sm:p-10 overflow-hidden shadow-xl border border-navy-700">
