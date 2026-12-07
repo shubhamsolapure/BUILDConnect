@@ -1040,9 +1040,12 @@ def apply_for_worker_project(record_id):
             return jsonify(error='You have already applied to this project.'), 409
         owner = db.execute('SELECT created_by FROM workspace_records WHERE id=?', (record_id,)).fetchone()
         if owner and owner['created_by'] != g.current_user['id']:
+            worker_contact = db.execute('SELECT phone FROM users WHERE id=?', (g.current_user['id'],)).fetchone()
+            application_notice = g.current_user['name'] + ' applied to project #' + str(row['id']) + '.'
+            if worker_contact and worker_contact['phone']:
+                application_notice += ' Worker phone: ' + worker_contact['phone']
             create_user_notification(db, owner['created_by'], 'New worker application',
-                                     g.current_user['name'] + ' applied to ' + str(row['id']) + '.',
-                                     'application', '/')
+                                     application_notice, 'application', '/')
     return jsonify(ok=True, message='Application submitted to the project owner.'), 201
 
 
@@ -1074,7 +1077,8 @@ def list_workspace_applications(organization_id):
         if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
             return jsonify(error='You cannot view project applications in this workspace.'), 403
         rows = db.execute("""SELECT a.id, a.record_id, a.worker_id, a.message, a.status, a.created_at,
-                                    u.name AS worker_name, u.email AS worker_email, r.title AS project_title
+                                    u.name AS worker_name, u.email AS worker_email,
+                                    u.phone AS worker_phone, r.title AS project_title
                              FROM project_applications a JOIN users u ON u.id=a.worker_id
                              JOIN workspace_records r ON r.id=a.record_id
                              WHERE a.organization_id=? ORDER BY a.id DESC LIMIT 500""",
@@ -1149,9 +1153,13 @@ def respond_to_project_assignment(assignment_id):
         db.execute("""UPDATE project_assignments SET status=?, updated_at=?
                       WHERE id=? AND assignee_user_id=? AND status='pending'""",
                    (status, now(), assignment_id, g.current_user['id']))
+        response_message = g.current_user['name'] + ' ' + status + ' the project assignment.'
+        if status == 'accepted':
+            worker_contact = db.execute('SELECT phone FROM users WHERE id=?', (g.current_user['id'],)).fetchone()
+            if worker_contact and worker_contact['phone']:
+                response_message += ' Worker phone: ' + worker_contact['phone']
         create_user_notification(db, row['assigned_by'], 'Project assignment ' + status,
-                                 g.current_user['name'] + ' ' + status + ' the project assignment.',
-                                 'assignment', '/')
+                                 response_message, 'assignment', '/')
     return jsonify(ok=True, assignment_id=assignment_id, status=status)
 
 
@@ -1169,7 +1177,8 @@ def list_workspace_assignments(organization_id):
             return jsonify(error='You cannot view project assignments in this workspace.'), 403
         rows = db.execute("""SELECT a.id, a.project_record_id, a.assignee_user_id, a.status, a.message,
                                     a.created_at, a.updated_at, r.title AS project_title,
-                                    u.name AS assignee_name, u.role AS assignee_role
+                                    u.name AS assignee_name, u.role AS assignee_role,
+                                    CASE WHEN a.status='accepted' THEN u.phone ELSE NULL END AS assignee_phone
                              FROM project_assignments a
                              JOIN workspace_records r ON r.id=a.project_record_id
                              JOIN users u ON u.id=a.assignee_user_id
@@ -1914,6 +1923,10 @@ def respond_to_direct_work_offer(offer_id):
         if updated.rowcount != 1:
             return jsonify(error='This offer has already been answered. Refresh your offers to see the latest status.'), 409
         message = f'{g.current_user["name"]} {status} your offer #{offer_id}: {offer["job_title"]} in {offer["city"]} (₹{offer["wage"]}/day).'
+        if status == 'accepted':
+            worker_contact = db.execute('SELECT phone FROM users WHERE id=?', (g.current_user['id'],)).fetchone()
+            if worker_contact and worker_contact['phone']:
+                message += ' Worker phone: ' + worker_contact['phone']
         if response_note:
             message += f' Worker note: {response_note}'
         create_user_notification(db, offer['sender_user_id'], 'Worker ' + status + ' your offer', message,
@@ -1932,7 +1945,8 @@ def list_my_sent_work_offers():
         return jsonify(error='Only Homeowner, Engineer, Contractor, or Supplier accounts can view sent work offers.'), 403
     with connect_db() as db:
         rows = db.execute('''SELECT o.id,o.job_title,o.city,o.wage,o.status,o.response_note,o.created_at,o.updated_at,
-                                    w.name AS worker_name
+                                    w.name AS worker_name,
+                                    CASE WHEN o.status='accepted' THEN w.phone ELSE NULL END AS worker_phone
                              FROM direct_work_offers o JOIN users w ON w.id=o.worker_user_id
                              WHERE o.sender_user_id=? ORDER BY o.id DESC LIMIT 100''',
                           (g.current_user['id'],)).fetchall()
