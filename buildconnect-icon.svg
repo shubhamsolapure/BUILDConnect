@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="BUILDConnect">
+  <rect width="512" height="512" fill="#102A43"/>
+  <rect x="42" y="42" width="428" height="428" rx="78" fill="#1D4665"/>
+  <path d="M108 176 188 104 268 176Z" fill="#10B981"/>
+  <path d="M244 218 316 154 388 218Z" fill="#10B981"/>
+  <rect x="126" y="176" width="124" height="220" rx="10" fill="#F8FAFC"/>
+  <rect x="262" y="218" width="112" height="178" rx="10" fill="#F8FAFC"/>
+  <g fill="#102A43">
+    <rect x="150" y="222" width="20" height="28" rx="5"/>
+    <rect x="204" y="222" width="20" height="28" rx="5"/>
+    <rect x="150" y="276" width="20" height="28" rx="5"/>
+    <rect x="204" y="276" width="20" height="28" rx="5"/>
+    <rect x="284" y="260" width="19" height="27" rx="5"/>
+    <rect x="333" y="260" width="19" height="27" rx="5"/>
+    <rect x="284" y="313" width="19" height="27" rx="5"/>
+    <rect x="333" y="313" width="19" height="27" rx="5"/>
+  </g>
+  <path d="M190 292H320" stroke="#10B981" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="190" cy="292" r="24" fill="#10B981"/>
+  <circle cx="320" cy="292" r="24" fill="#10B981"/>
+  <rect x="100" y="410" width="312" height="22" rx="11" fill="#F8FAFC"/>
+</svg>
