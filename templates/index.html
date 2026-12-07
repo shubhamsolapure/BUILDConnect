@@ -510,7 +510,7 @@
                 return workerDirectOffers.find(offer => Number(offer.id) === offerId) || {id: offerId, status: 'pending'};
             };
             useEffect(() => {
-                if (!['Homeowner','Engineer','Contractor','Supplier'].includes(authUser?.role) || activeTab !== 'offers') return;
+                if (!['homeowner','engineer','contractor','supplier'].includes(String(authUser?.role || '').trim().toLowerCase()) || activeTab !== 'offers') return;
                 loadSentDirectOffers();
                 const refreshSentOffers = window.setInterval(loadSentDirectOffers, 30000);
                 return () => window.clearInterval(refreshSentOffers);
@@ -523,7 +523,7 @@
                         fetch('/api/my/assignments').then(response => response.json()).then(data => {
                             if (Array.isArray(data.items)) setWorkerAssignments(data.items);
                         }).catch(() => setWorkerAssignments([]));
-                        if (['Homeowner','Engineer','Contractor','Supplier'].includes(authUser.role)) loadSentDirectOffers();
+                        if (['homeowner','engineer','contractor','supplier'].includes(String(authUser.role || '').trim().toLowerCase())) loadSentDirectOffers();
                         else setSentDirectOffers([]);
                     } else { setWorkerAssignments([]); setSentDirectOffers([]); }
                 }
@@ -936,9 +936,37 @@
                 return <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
                     <header className="sticky top-0 z-40 bg-navy-900 text-white shadow-md"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
                         <div><h1 className="text-lg font-bold">BUILD<span className="text-emerald-400">Connect</span> · Worker Portal</h1><p className="mt-1 text-xs text-slate-300">Browse projects and apply for work</p></div>
-                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="absolute right-0 top-full z-[120] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-80 overflow-y-auto">{notifications.length ? notifications.map(item => <div key={item.id} className={`border-b px-3 py-3 ${item.is_read ? 'opacity-70' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}><p className="text-xs font-semibold">{item.title}</p><p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{item.body}</p><div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] text-slate-400">{item.created_at ? new Date(item.created_at).toLocaleString() : ''}</span>{!item.is_read && <button type="button" onClick={() => markNotificationRead(item)} className="text-xs font-semibold text-emerald-700">Mark read</button>}</div></div>) : <p className="p-4 text-xs text-slate-500">No notifications yet.</p>}</div></div>}</div><button onClick={handleLogout} className="rounded-lg bg-navy-700 px-3 py-2 text-sm">Log out</button></div>
+                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => setNotificationsOpen(value => !value)} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="absolute right-0 top-full z-[120] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-80 overflow-y-auto">{notifications.length ? notifications.map(item => {
+                            const linkedOffer = notificationOfferFor(item);
+                            return <div key={item.id} className={`border-b px-3 py-3 ${item.is_read ? 'opacity-80' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}>
+                                <p className="text-xs font-semibold">{item.title}</p>
+                                <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600 dark:text-slate-300">{item.body}</p>
+                                {linkedOffer && <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    {linkedOffer.status === 'pending' ? <>
+                                        <button type="button" onClick={() => {markNotificationRead(item); respondToDirectOffer(linkedOffer,'accepted');}} className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white">Accept offer</button>
+                                        <button type="button" onClick={() => {markNotificationRead(item); respondToDirectOffer(linkedOffer,'declined');}} className="rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700">Reject offer</button>
+                                    </> : <span className={`rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${linkedOffer.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>Offer {linkedOffer.status}</span>}
+                                </div>}
+                                <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] text-slate-400">{item.created_at ? new Date(item.created_at).toLocaleString() : ''}</span>{!item.is_read && <button type="button" onClick={() => markNotificationRead(item)} className="text-xs font-semibold text-emerald-700">Mark read</button>}</div>
+                            </div>;
+                        }) : <p className="p-4 text-xs text-slate-500">No notifications yet.</p>}</div></div>}</div><button onClick={handleLogout} className="rounded-lg bg-navy-700 px-3 py-2 text-sm">Log out</button></div>
                     </div></header>
+                    <nav className="sticky top-[54px] z-30 border-b border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                        <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 py-2" role="tablist" aria-label="Worker portal pages">
+                            {[
+                                {id:'offers',label:'Work Offers'},
+                                {id:'profile',label:'My Profile'},
+                                {id:'invites',label:'Project Invitations'},
+                                {id:'projects',label:'Find Projects'},
+                                {id:'applications',label:'My Applications'}
+                            ].map(tab => <button key={tab.id} type="button" role="tab" aria-selected={workerPortalTab === tab.id} onClick={() => setWorkerPortalTab(tab.id)} className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition ${workerPortalTab === tab.id ? 'bg-navy-900 text-white dark:bg-emerald-600' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+                                {tab.label}{tab.id === 'offers' && workerDirectOffers.filter(item => item.status === 'pending').length > 0 && <span className="ml-1.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">{workerDirectOffers.filter(item => item.status === 'pending').length}</span>}
+                            </button>)}
+                        </div>
+                    </nav>
                     <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
+                        {workerProjectsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{workerProjectsError}</p>}
+                        {workerProjectsNotice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{workerProjectsNotice}</p>}
                         <section hidden={workerPortalTab !== 'profile'} className="rounded-xl border border-sky-200 bg-white p-4 shadow-sm dark:border-sky-900 dark:bg-slate-900">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div><h2 className="text-lg font-bold">My Worker Profile</h2><p className="mt-1 text-sm text-slate-500">Your saved profile is linked to this account, so you do not need to register it again.</p></div>
@@ -1001,8 +1029,6 @@
                         </section>
                         <section hidden={workerPortalTab !== 'projects'} className="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900 dark:bg-slate-900">
                             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Available projects</h2><p className="mt-1 text-sm text-slate-500">Only projects explicitly published for worker applications are shown.</p></div><button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Refresh</button></div>
-                            {workerProjectsError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workerProjectsError}</p>}
-                            {workerProjectsNotice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{workerProjectsNotice}</p>}
                             {workerProjectsLoading ? <p className="py-8 text-center text-sm text-slate-500">Loading projects…</p> : workerProjects.length === 0 ? <div className="mt-5 rounded-xl border border-dashed p-8 text-center"><h3 className="font-semibold">No open projects right now</h3><p className="mt-1 text-sm text-slate-500">Project owners must enable worker applications before their projects appear here.</p></div> :
                                 <div className="mt-3 grid gap-3 md:grid-cols-2">{workerProjects.map(project => <article key={project.id} className="rounded-lg border p-4 dark:border-slate-700">
                                     <div className="flex items-start justify-between gap-3"><h3 className="font-semibold">{project.title}</h3><span className="rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-800">{project.status}</span></div>
@@ -1030,7 +1056,6 @@
 
                     {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
                     {authUser.role === 'Admin' && <AdminTrustPanel showToast={showToast} />}
-                    {['Homeowner','Engineer','Contractor'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-violet-200 bg-white p-5 shadow-sm dark:border-violet-900 dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Work Offers I Sent</h2><p className="text-sm text-slate-500">Track worker responses. When a worker accepts or declines, the status appears here and a notification is sent to you.</p></div><button onClick={loadSentDirectOffers} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{sentDirectOffers.length === 0 ? <p className="mt-3 text-sm text-slate-500">You have not sent any direct work offers yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{sentDirectOffers.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.job_title} · {item.worker_name}</p><p className="text-xs text-slate-500">{item.city} · ₹{item.wage}/day · Sent {item.created_at ? new Date(item.created_at).toLocaleString() : ''}</p>{item.response_note && <p className="mt-1 text-sm text-slate-500">Worker note: {item.response_note}</p>}</div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : item.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{item.status}</span></div>)}</div>}</div></section>}
                     {['Engineer','Supplier'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">My project assignments</h2><p className="text-sm text-slate-500">Invitations from homeowners and contractors appear here.</p></div><button onClick={() => fetch('/api/my/assignments').then(r => r.json()).then(d => setWorkerAssignments(Array.isArray(d.items) ? d.items : []))} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{workerAssignments.length === 0 ? <p className="mt-3 text-sm text-slate-500">No project invitations yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerAssignments.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.project_title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Invited by {item.assigned_by_name} · {item.status}</p>{item.message && <p className="mt-1 text-sm">{item.message}</p>}</div>{item.status === 'pending' && <div className="flex gap-2"><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'accepted'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not accept assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'accepted'} : x)); showToast('Project assignment accepted.'); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept</button><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'declined'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not decline assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'declined'} : x)); showToast('Project assignment declined.'); }} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div>}</div>)}</div>}</div></section>}
 
 
@@ -1272,6 +1297,7 @@
                                 { id: 'sentinel', label: 'Site Issues', icon: 'alert-triangle' },
                                 { id: 'planproof', label: 'Quotation Checker', icon: 'file-check' },
                                 { id: 'aquabuild', label: 'AquaBuild Planner', icon: 'droplet' },
+                                ...(['homeowner','engineer','contractor','supplier'].includes(String(authUser?.role || '').trim().toLowerCase()) ? [{ id: 'offers', label: 'Offers Sent', icon: 'send' }] : []),
                             ].map(tab => (
                                 <button
                                     key={tab.id}
@@ -1307,6 +1333,22 @@
                         </section>}
 
                         {/* MODULE SWITCHING */}
+                        {activeTab === 'offers' && ['homeowner','engineer','contractor','supplier'].includes(String(authUser?.role || '').trim().toLowerCase()) && <section className="rounded-xl border border-violet-200 bg-white p-5 shadow-sm dark:border-violet-900 dark:bg-slate-900">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div><h2 className="text-xl font-bold">Offers Sent to Workers</h2><p className="mt-1 text-sm text-slate-500">Track every offer you have sent. Worker decisions appear here and in your Notifications.</p></div>
+                                <button type="button" onClick={loadSentDirectOffers} className="rounded-lg border px-3 py-2 text-sm">Refresh status</button>
+                            </div>
+                            <div className="mt-4 grid grid-cols-3 gap-2">
+                                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="text-xs text-slate-500">Total</p><p className="text-xl font-bold">{sentDirectOffers.length}</p></div>
+                                <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30"><p className="text-xs text-amber-700 dark:text-amber-300">Pending</p><p className="text-xl font-bold">{sentDirectOffers.filter(item => item.status === 'pending').length}</p></div>
+                                <div className="rounded-lg bg-emerald-50 p-3 dark:bg-emerald-950/30"><p className="text-xs text-emerald-700 dark:text-emerald-300">Responded</p><p className="text-xl font-bold">{sentDirectOffers.filter(item => item.status !== 'pending').length}</p></div>
+                            </div>
+                            {sentDirectOffers.length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">No offers sent yet. Send an offer from Worker Recruitment to see it tracked here.</p> :
+                                <div className="mt-4 divide-y dark:divide-slate-700">{sentDirectOffers.map(item => <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                                    <div className="min-w-0"><p className="font-semibold">{item.job_title} <span className="font-normal text-slate-500">· {item.worker_name}</span></p><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.city} · ₹{item.wage}/day</p><p className="mt-1 text-xs text-slate-500">Sent {item.created_at ? new Date(item.created_at).toLocaleString() : ''}{item.updated_at && item.status !== 'pending' ? ' · Updated ' + new Date(item.updated_at).toLocaleString() : ''}</p>{item.response_note && <p className="mt-2 text-sm text-slate-500">Worker response: {item.response_note}</p>}</div>
+                                    <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : item.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{item.status}</span>
+                                </article>)}</div>}
+                        </section>}
                         {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} />}
                         {activeTab === 'calculator' && <BudgetCalculatorModule project={currentProject} showToast={showToast} setActiveTab={setActiveTab} />}
                         {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} authUser={authUser} organizations={organizations} selectedOrganizationId={selectedOrganizationId} workspaceRecords={workspaceRecords} />}
@@ -1861,7 +1903,7 @@
             const [projectChoiceByWorker, setProjectChoiceByWorker] = useState({});
             const [invitingWorkerId, setInvitingWorkerId] = useState(null);
             const assignableProjects = (workspaceRecords || []).filter(record => record.record_type === 'project');
-            const canInviteWorkers = ['Homeowner', 'Contractor', 'Engineer', 'Supplier'].includes(String(authUser?.role || '').trim());
+            const canInviteWorkers = ['homeowner', 'contractor', 'engineer', 'supplier'].includes(String(authUser?.role || '').trim().toLowerCase());
             const selectedWorkspaceRole = (organizations || []).find(org => String(org.id) === String(selectedOrganizationId))?.membership_role;
             const canInviteInWorkspace = canInviteWorkers && ['org_owner', 'org_admin', 'editor'].includes(selectedWorkspaceRole);
             const inviteWorkerToProject = async (worker) => {
