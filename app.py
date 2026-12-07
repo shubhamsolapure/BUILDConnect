@@ -156,6 +156,22 @@ def init_db():
                 city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
                 experience INTEGER NOT NULL DEFAULT 0, rate TEXT NOT NULL DEFAULT 'Contact for rates',
                 bio TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS notifications (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
+                is_read BOOLEAN NOT NULL DEFAULT FALSE, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS professional_reviews (
+                id BIGSERIAL PRIMARY KEY, professional_user_id BIGINT NOT NULL,
+                reviewer_user_id BIGINT NOT NULL, project_record_id BIGINT NOT NULL,
+                rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), comment TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+                UNIQUE(professional_user_id, reviewer_user_id, project_record_id))""",
+            """CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id BIGSERIAL PRIMARY KEY, admin_user_id BIGINT NOT NULL, action TEXT NOT NULL,
+                target_type TEXT NOT NULL, target_id BIGINT NOT NULL, details TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_professional_reviews_profile_status ON professional_reviews(professional_user_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_professional_profiles_category ON professional_profiles(category)",
             "CREATE INDEX IF NOT EXISTS idx_worker_profiles_created_at ON worker_profiles(id)",
             "CREATE INDEX IF NOT EXISTS idx_workspace_records_org_id_id ON workspace_records(organization_id, id)",
@@ -174,6 +190,7 @@ def init_db():
             # Allow accounts registered with a phone number only; existing email addresses are preserved.
             db.execute("ALTER TABLE users ALTER COLUMN email DROP NOT NULL")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone IS NOT NULL")
+            db.execute("ALTER TABLE professional_profiles ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE")
             db.execute("UPDATE users SET status='approved' WHERE role='Admin'")
             db.execute(
                 """INSERT INTO professional_profiles
@@ -256,6 +273,25 @@ def init_db():
             city TEXT NOT NULL DEFAULT 'Location not provided', specialty TEXT NOT NULL DEFAULT '',
             experience INTEGER NOT NULL DEFAULT 0, rate TEXT NOT NULL DEFAULT 'Contact for rates',
             bio TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL,
+            body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'general', link TEXT NOT NULL DEFAULT '',
+            is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+        db.execute('''CREATE TABLE IF NOT EXISTS professional_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, professional_user_id INTEGER NOT NULL,
+            reviewer_user_id INTEGER NOT NULL, project_record_id INTEGER NOT NULL,
+            rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), comment TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+            UNIQUE(professional_user_id, reviewer_user_id, project_record_id))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS admin_audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NOT NULL, action TEXT NOT NULL,
+            target_type TEXT NOT NULL, target_id INTEGER NOT NULL, details TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, id)')
+        db.execute('CREATE INDEX IF NOT EXISTS idx_professional_reviews_profile_status ON professional_reviews(professional_user_id, status)')
+        profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(professional_profiles)').fetchall()}
+        if 'verified' not in profile_columns:
+            db.execute("ALTER TABLE professional_profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0")
         db.execute('CREATE INDEX IF NOT EXISTS idx_professional_profiles_category ON professional_profiles(category)')
         db.execute(
             """INSERT OR IGNORE INTO professional_profiles
@@ -975,6 +1011,234 @@ def remove_organization_member(organization_id, user_id):
         db.execute('UPDATE organization_members SET status=\'removed\' WHERE organization_id=? AND user_id=?',
                    (organization_id, user_id))
     return jsonify(ok=True, removed_user_id=user_id)
+
+
+
+def create_user_notification(db, user_id, title, body, kind='general', link=''):
+    if not user_id:
+        return
+    db.execute(
+        'INSERT INTO notifications(user_id,title,body,kind,link,is_read,created_at) VALUES(?,?,?,?,?,?,?)',
+        (user_id, str(title)[:120], str(body)[:500], str(kind)[:40], str(link)[:300], False, now())
+    )
+
+
+@app.put('/api/professional-profiles/me')
+@login_required
+def update_my_professional_profile():
+    if g.current_user['role'] not in {'Engineer', 'Supplier'}:
+        return jsonify(error='Only Engineer and Supplier accounts can edit a professional profile.'), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error='Expected a JSON object.'), 400
+    city = str(data.get('city', '')).strip()[:100]
+    specialty = str(data.get('specialty', '')).strip()[:120]
+    bio = str(data.get('bio', '')).strip()[:1000]
+    rate = str(data.get('rate', 'Contact for rates')).strip()[:80] or 'Contact for rates'
+    try:
+        experience = int(data.get('experience', 0))
+    except (TypeError, ValueError):
+        return jsonify(error='Experience must be a whole number.'), 400
+    if not city or experience < 0 or experience > 70:
+        return jsonify(error='Enter a city and experience between 0 and 70 years.'), 400
+    with connect_db() as db:
+        cur = db.execute(
+            '''UPDATE professional_profiles SET city=?,specialty=?,experience=?,rate=?,bio=?,updated_at=?
+               WHERE user_id=?''',
+            (city, specialty, experience, rate, bio, now(), g.current_user['id'])
+        )
+        if cur.rowcount != 1:
+            return jsonify(error='Professional profile was not found.'), 404
+    return jsonify(ok=True, message='Professional profile updated.')
+
+
+@app.get('/api/notifications')
+@login_required
+def list_my_notifications():
+    with connect_db() as db:
+        rows = db.execute(
+            '''SELECT id,title,body,kind,link,is_read,created_at FROM notifications
+               WHERE user_id=? ORDER BY id DESC LIMIT 100''',
+            (g.current_user['id'],)
+        ).fetchall()
+        unread = db.execute(
+            'SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=FALSE',
+            (g.current_user['id'],)
+        ).fetchone()['n']
+    items = []
+    for row in rows:
+        item = dict(row)
+        item['is_read'] = bool(item['is_read'])
+        items.append(item)
+    return jsonify(items=items, unread_count=unread)
+
+
+@app.patch('/api/notifications/<int:notification_id>/read')
+@login_required
+def mark_notification_read(notification_id):
+    with connect_db() as db:
+        cur = db.execute(
+            'UPDATE notifications SET is_read=TRUE WHERE id=? AND user_id=?',
+            (notification_id, g.current_user['id'])
+        )
+    if cur.rowcount != 1:
+        return jsonify(error='Notification not found.'), 404
+    return jsonify(ok=True)
+
+
+@app.post('/api/professional-profiles/<int:professional_user_id>/reviews')
+@login_required
+def create_professional_review(professional_user_id):
+    if g.current_user['role'] not in {'Homeowner', 'Contractor'}:
+        return jsonify(error='Only Homeowner and Contractor accounts can review professionals.'), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        rating = int(data.get('rating', 0))
+    except (TypeError, ValueError):
+        return jsonify(error='Rating must be a whole number from 1 to 5.'), 400
+    comment = str(data.get('comment', '')).strip()[:1000]
+    try:
+        project_id = int(data.get('project_id', 0))
+    except (TypeError, ValueError):
+        project_id = 0
+    if rating not in range(1, 6) or not comment or not project_id:
+        return jsonify(error='A rating, comment and completed project are required.'), 400
+    with connect_db() as db:
+        professional = db.execute(
+            "SELECT id FROM users WHERE id=? AND role IN ('Engineer','Supplier') AND status='approved'",
+            (professional_user_id,)
+        ).fetchone()
+        project = db.execute(
+            "SELECT id,organization_id,payload FROM workspace_records WHERE id=? AND record_type='project'",
+            (project_id,)
+        ).fetchone()
+        if not professional or not project:
+            return jsonify(error='Professional or project not found.'), 404
+        membership = organization_membership(db, project['organization_id'], g.current_user['id'])
+        payload = json.loads(project['payload'])
+        assigned = payload.get('professional_user_ids', [])
+        if (not membership or not isinstance(assigned, list)
+                or professional_user_id not in [int(value) for value in assigned if str(value).isdigit()]
+                or str(payload.get('status', '')).lower() != 'completed'):
+            return jsonify(error='Reviews require membership in a workspace with a completed project that records this professional as assigned.'), 403
+        try:
+            db.execute(
+                '''INSERT INTO professional_reviews
+                   (professional_user_id,reviewer_user_id,project_record_id,rating,comment,status,created_at)
+                   VALUES(?,?,?,?,?,'pending',?)''',
+                (professional_user_id, g.current_user['id'], project_id, rating, comment, now())
+            )
+        except DB_INTEGRITY_ERRORS:
+            return jsonify(error='You have already submitted a review for this professional and project.'), 409
+        create_user_notification(db, professional_user_id, 'New review submitted',
+                                 'A project review is awaiting moderation.', 'review', '/')
+    return jsonify(ok=True, message='Review submitted for Admin moderation.'), 201
+
+
+@app.get('/api/professional-profiles/<int:professional_user_id>/reviews')
+@login_required
+def list_professional_reviews(professional_user_id):
+    with connect_db() as db:
+        rows = db.execute(
+            '''SELECT r.id,r.rating,r.comment,r.created_at,u.name AS reviewer_name
+               FROM professional_reviews r JOIN users u ON u.id=r.reviewer_user_id
+               WHERE r.professional_user_id=? AND r.status='approved'
+               ORDER BY r.id DESC LIMIT 100''',
+            (professional_user_id,)
+        ).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/admin/reviews/<int:review_id>/approve')
+@login_required
+def approve_professional_review(review_id):
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        cur = db.execute(
+            "UPDATE professional_reviews SET status='approved' WHERE id=? AND status='pending'",
+            (review_id,)
+        )
+        if cur.rowcount != 1:
+            return jsonify(error='Pending review not found.'), 404
+        row = db.execute(
+            'SELECT professional_user_id,reviewer_user_id FROM professional_reviews WHERE id=?',
+            (review_id,)
+        ).fetchone()
+        db.execute(
+            'INSERT INTO admin_audit_log(admin_user_id,action,target_type,target_id,details,created_at) VALUES(?,?,?,?,?,?)',
+            (g.current_user['id'], 'approve_review', 'professional_review', review_id, '', now())
+        )
+        create_user_notification(db, row['reviewer_user_id'], 'Review approved',
+                                 'Your professional review is now published.', 'review', '/')
+    return jsonify(ok=True)
+
+
+@app.get('/api/admin/pending-reviews')
+@login_required
+def list_pending_professional_reviews():
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        rows = db.execute(
+            '''SELECT r.id,r.rating,r.comment,r.created_at,p.name AS professional_name,
+                      u.name AS reviewer_name,w.title AS project_title
+               FROM professional_reviews r
+               JOIN users p ON p.id=r.professional_user_id
+               JOIN users u ON u.id=r.reviewer_user_id
+               JOIN workspace_records w ON w.id=r.project_record_id
+               WHERE r.status='pending' ORDER BY r.id'''
+        ).fetchall()
+    return jsonify(items=[dict(row) for row in rows])
+
+
+@app.post('/api/admin/users/<int:user_id>/verify')
+@login_required
+def verify_professional_user(user_id):
+    if g.current_user['role'] != 'Admin':
+        return jsonify(error='Admin access required.'), 403
+    with connect_db() as db:
+        cur = db.execute(
+            '''UPDATE professional_profiles SET verified=TRUE,updated_at=?
+               WHERE user_id=? AND EXISTS(
+                 SELECT 1 FROM users WHERE users.id=professional_profiles.user_id
+                 AND users.status='approved' AND users.role IN ('Engineer','Supplier'))''',
+            (now(), user_id)
+        )
+        if cur.rowcount != 1:
+            return jsonify(error='Approved Engineer or Supplier profile not found.'), 404
+        db.execute(
+            'INSERT INTO admin_audit_log(admin_user_id,action,target_type,target_id,details,created_at) VALUES(?,?,?,?,?,?)',
+            (g.current_user['id'], 'verify_professional', 'user', user_id, 'Admin verification', now())
+        )
+        create_user_notification(db, user_id, 'Professional profile verified',
+                                 'Admin has verified your BUILDConnect professional profile.', 'verification', '/')
+    return jsonify(ok=True, message='Professional profile verified.')
+
+
+@app.get('/api/dashboard/summary')
+@login_required
+def dashboard_summary():
+    user = g.current_user
+    summary = {'role': user['role']}
+    with connect_db() as db:
+        if user['role'] == 'Admin':
+            summary.update(
+                pending_users=db.execute("SELECT COUNT(*) AS n FROM users WHERE status='pending'").fetchone()['n'],
+                pending_reviews=db.execute("SELECT COUNT(*) AS n FROM professional_reviews WHERE status='pending'").fetchone()['n'],
+                total_users=db.execute("SELECT COUNT(*) AS n FROM users").fetchone()['n']
+            )
+        elif user['role'] == 'Worker':
+            summary.update(
+                applications=db.execute('SELECT COUNT(*) AS n FROM project_applications WHERE worker_id=?', (user['id'],)).fetchone()['n'],
+                available_projects=db.execute("SELECT COUNT(*) AS n FROM workspace_records WHERE record_type='project'").fetchone()['n']
+            )
+        else:
+            summary.update(
+                organizations=db.execute("SELECT COUNT(*) AS n FROM organization_members WHERE user_id=? AND status='active'", (user['id'],)).fetchone()['n'],
+                notifications=db.execute("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=FALSE", (user['id'],)).fetchone()['n']
+            )
+    return jsonify(summary=summary)
 
 
 @app.get('/sitemap.xml')
