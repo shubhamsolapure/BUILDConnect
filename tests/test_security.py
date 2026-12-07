@@ -763,6 +763,8 @@ class SecurityRegressionTests(unittest.TestCase):
 
     def test_worker_can_accept_or_decline_direct_offer_and_sender_is_notified(self):
         worker_id = self.create_user("offer-worker@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            db.execute("UPDATE users SET phone=? WHERE id=?", ("9876543210", worker_id))
         self.assertEqual(self.login().status_code, 200)
         created = self.client.post("/api/work-offers", json={
             "workerId": f"account-{worker_id}",
