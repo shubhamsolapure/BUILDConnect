@@ -1403,7 +1403,7 @@
                                     <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : item.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{item.status}</span>
                                 </article>)}</div>}
                         </section>}
-                        {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} authUser={authUser} dashboardSummary={dashboardSummary} />}
+                        {activeTab === 'home' && <HomeModule project={currentProject} setActiveTab={setActiveTab} issues={issues} workers={workers} surplus={surplus} authUser={authUser} dashboardSummary={dashboardSummary} workersDataReady={workersDataReady} />}
                         {activeTab === 'calculator' && <BudgetCalculatorModule project={currentProject} showToast={showToast} setActiveTab={setActiveTab} />}
                         {activeTab === 'workforce' && <WorkforceModule workers={workers} setWorkers={setWorkers} showToast={showToast} shortlisted={shortlistedWorkers} setShortlisted={setShortlistedWorkers} authUser={authUser} organizations={organizations} selectedOrganizationId={selectedOrganizationId} workspaceRecords={workspaceRecords} setActiveTab={setActiveTab} loadSentDirectOffers={loadSentDirectOffers} />}
                         {activeTab === 'profs' && <ProfessionalDirectoryModule showToast={showToast} authUser={authUser} workspaceRecords={workspaceRecords} />}
@@ -1582,7 +1582,7 @@
         // ==========================================
         // 1. DASHBOARD / HOMEPAGE MODULE
         // ==========================================
-        function HomeModule({ project, setActiveTab, issues, workers, surplus }) {
+        function HomeModule({ project, setActiveTab, issues, workers, surplus, authUser, dashboardSummary, workersDataReady }) {
             const chartRef = useRef(null);
 
             useEffect(() => {
