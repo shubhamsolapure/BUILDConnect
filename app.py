@@ -16,7 +16,7 @@ except ImportError:
     psycopg = None
     dict_row = None
 DB_INTEGRITY_ERRORS = (sqlite3.IntegrityError,) + ((psycopg.IntegrityError,) if psycopg else ())
-from flask import Flask, jsonify, request, send_file, send_from_directory, session, g
+from flask import Flask, jsonify, request, send_file, send_from_directory, session, g, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -582,6 +582,35 @@ def approve_user(user_id):
 def logout():
     session.clear()
     return jsonify(ok=True)
+
+
+@app.get('/manifest.webmanifest')
+def pwa_manifest():
+    response = send_file(BASE_DIR / 'manifest.webmanifest',
+                         mimetype='application/manifest+json', max_age=0)
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
+@app.get('/sw.js')
+def pwa_service_worker():
+    response = send_file(BASE_DIR / 'sw.js', mimetype='application/javascript', max_age=0)
+    response.headers['Cache-Control'] = 'no-cache'
+    response.headers['Service-Worker-Allowed'] = '/'
+    return response
+
+
+@app.get('/offline.html')
+def pwa_offline_page():
+    response = send_file(BASE_DIR / 'offline.html', mimetype='text/html', max_age=0)
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
+@app.get('/buildconnect-icon.svg')
+def pwa_icon():
+    return send_file(BASE_DIR / 'buildconnect-icon.svg',
+                     mimetype='image/svg+xml', max_age=31536000)
 
 
 @app.get('/')
