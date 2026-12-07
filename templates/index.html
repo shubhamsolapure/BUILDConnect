@@ -350,6 +350,7 @@
             const [workerProjects, setWorkerProjects] = useState([]);
             const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
             const [workerApplications, setWorkerApplications] = useState([]);
+            const [workerAssignments, setWorkerAssignments] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
             const [workerProjectsError, setWorkerProjectsError] = useState('');
             const [workerProjectsNotice, setWorkerProjectsNotice] = useState('');
@@ -375,11 +376,13 @@
             const loadWorkerProjects = async () => {
                 setWorkerProjectsLoading(true); setWorkerProjectsError('');
                 try {
-                    const [pr, ar, wr] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications'), fetch('/api/worker/my-profile')]);
-                    const pd = await pr.json(), ad = await ar.json(), wd = await wr.json();
+                    const [pr, ar, wr, xr] = await Promise.all([fetch('/api/worker/projects'), fetch('/api/worker/applications'), fetch('/api/worker/my-profile'), fetch('/api/my/assignments')]);
+                    const pd = await pr.json(), ad = await ar.json(), wd = await wr.json(), xd = await xr.json();
                     if (!pr.ok) throw new Error(pd.error || 'Could not load available projects.');
                     if (!ar.ok) throw new Error(ad.error || 'Could not load your applications.');
                     if (!wr.ok) throw new Error(wd.error || 'Could not load your worker profile.');
+                    if (!xr.ok) throw new Error(xd.error || 'Could not load your project assignments.');
+                    setWorkerAssignments(Array.isArray(xd.items) ? xd.items : []);
                     setWorkerProjects(Array.isArray(pd.items) ? pd.items : []);
                     setWorkerApplications(Array.isArray(ad.items) ? ad.items : []);
                     setWorkerOwnProfile(wd.item || null);
@@ -429,7 +432,7 @@
             };
             useEffect(() => {
                 if (authUser?.role === 'Worker') loadWorkerProjects();
-                else { setWorkerProjects([]); setWorkerApplications([]); }
+                else { setWorkerProjects([]); setWorkerApplications([]); setWorkerAssignments([]); }
             }, [authUser]);
 
             const loadWorkspaceRecords = async (organizationId) => {
@@ -636,12 +639,21 @@
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Could not save project.');
+                    const assigneeIds = [...new Set(newProjectProfessionalIds.split(',').map(value => Number(value.trim())).filter(value => Number.isInteger(value) && value > 0))];
+                    const assignmentResults = await Promise.all(assigneeIds.map(async assignee_user_id => {
+                        const assignmentResponse = await fetch(`/api/organizations/${selectedOrganizationId}/projects/${data.id}/assign`, {
+                            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({assignee_user_id})
+                        });
+                        const assignmentData = await assignmentResponse.json();
+                        return {ok: assignmentResponse.ok, error: assignmentData.error};
+                    }));
+                    const failedAssignments = assignmentResults.filter(item => !item.ok);
                     setNewProjectTitle('');
                     setNewProjectLocation('');
                     setNewProjectStatus('Planning');
                     setNewProjectOpenForWorkers(false); setNewProjectTrade('Any trade');
                     setNewProjectDescription(''); setNewProjectPay(''); setNewProjectProfessionalIds('');
-                    setWorkspaceNotice('Project saved to the selected organization.');
+                    setWorkspaceNotice(failedAssignments.length ? 'Project saved. ' + (assigneeIds.length - failedAssignments.length) + ' assignment invitation(s) sent; ' + failedAssignments.length + ' could not be assigned. ' + failedAssignments.map(item => item.error).join(' ') : 'Project saved to the selected organization.' + (assigneeIds.length ? ' Assignment invitations and in-app notifications were created.' : ''));
                     await loadWorkspaceApplications(selectedOrganizationId);
                     await loadWorkspaceRecords(selectedOrganizationId);
                 } catch (error) {
@@ -853,6 +865,10 @@
                                 <p className="mt-1 text-sm text-slate-500">If you already registered a profile, sign in with the same mobile number used on that profile and refresh. Your account and worker profile should not need to be registered twice.</p>
                             </div>}
                         </section>
+                        <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-900 dark:bg-slate-900">
+                            <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Project assignment invitations</h2><p className="mt-1 text-sm text-slate-500">Respond to direct invitations from homeowners and contractors.</p></div><button onClick={loadWorkerProjects} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>
+                            {workerAssignments.length === 0 ? <p className="mt-4 text-sm text-slate-500">No direct project invitations yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerAssignments.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="font-semibold">{item.project_title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Invited by {item.assigned_by_name}</p>{item.message && <p className="mt-1 text-sm">{item.message}</p>}<p className="mt-1 text-xs capitalize text-slate-500">Status: {item.status}</p></div>{item.status === 'pending' && <div className="flex gap-2"><button onClick={async () => { const response = await fetch('/api/my/assignments/' + item.id, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:'accepted'})}); const data = await response.json(); if (!response.ok) { setWorkerProjectsError(data.error || 'Could not accept assignment.'); return; } setWorkerProjectsNotice('Project assignment accepted.'); await loadWorkerProjects(); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept</button><button onClick={async () => { const response = await fetch('/api/my/assignments/' + item.id, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:'declined'})}); const data = await response.json(); if (!response.ok) { setWorkerProjectsError(data.error || 'Could not decline assignment.'); return; } setWorkerProjectsNotice('Project assignment declined.'); await loadWorkerProjects(); }} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div>}</div>)}</div>}
+                        </section>
                         <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-slate-900">
                             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">Projects accepting workers</h2><p className="mt-1 text-sm text-slate-500">Only projects explicitly published for worker applications are shown.</p></div><button onClick={loadWorkerProjects} disabled={workerProjectsLoading} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-50">Refresh</button></div>
                             {workerProjectsError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{workerProjectsError}</p>}
@@ -1047,9 +1063,9 @@
                                     <label className="block text-sm sm:col-span-2">Work details (optional)
                                         <textarea maxLength="1000" value={newProjectDescription} onChange={e => setNewProjectDescription(e.target.value)} placeholder="Briefly describe the work" rows="2" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
                                     </label>
-                                    <label className="block text-sm sm:col-span-2">Assigned professional account IDs (optional)
+                                    <label className="block text-sm sm:col-span-2">Invite account IDs (optional)
                                         <input value={newProjectProfessionalIds} onChange={e=>setNewProjectProfessionalIds(e.target.value)} placeholder="e.g. 12, 18" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"/>
-                                        <span className="block text-xs text-slate-500">Use the account ID shown on a registered Engineer or Supplier directory card. This links them to the project for verified project reviews.</span>
+                                        <span className="block text-xs text-slate-500">Enter approved Worker, Engineer, or Supplier account IDs separated by commas. Each person receives an in-app assignment invitation and can accept or decline it. This field uses account IDs, not worker profile IDs.</span>
                                     </label>
                                     <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={newProjectOpenForWorkers} onChange={e => setNewProjectOpenForWorkers(e.target.checked)} className="mt-1" /><span><strong>Accept worker applications</strong><span className="block text-xs text-slate-500">Workers can view limited details and apply when enabled.</span></span></label>
                                     <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2">Save project</button>
