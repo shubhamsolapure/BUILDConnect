@@ -728,17 +728,30 @@ def list_worker_profiles():
                                   AND NOT EXISTS (SELECT 1 FROM worker_profiles wp
                                                   WHERE u.phone IS NOT NULL AND wp.phone=u.phone)
                                 ORDER BY LOWER(u.name), u.id LIMIT 1000''').fetchall()
-    items = []
+    items, seen_users, seen_phones = [], set(), set()
     for row in rows:
+        user_id = row['user_id']
+        phone_key = re.sub(r'\\D', '', str(row['phone'] or ''))[-10:]
+        if user_id and user_id in seen_users:
+            continue
+        if phone_key and phone_key in seen_phones:
+            continue
+        if user_id:
+            seen_users.add(user_id)
+        if phone_key:
+            seen_phones.add(phone_key)
         item = worker_profile_json(row)
         item['id'] = 'profile-' + str(item['id'])
-        item['user_id'] = row['user_id']
+        item['user_id'] = user_id
         item['teamSize'] = item.pop('team_size')
-        item['notifyChannel'] = item.pop('notify_channel')
-        item['notifyConsent'] = bool(item.pop('notify_consent'))
+        item['notifyChannel'] = 'in_app'
+        item.pop('notify_consent', None)
+        item['notifyConsent'] = False
         item['profile_complete'] = True
         items.append(item)
     for account in accounts:
+        if account['id'] in seen_users:
+            continue
         items.append({
             'id': 'account-' + str(account['id']),
             'user_id': account['id'],
@@ -751,7 +764,7 @@ def list_worker_profiles():
             'wage': 0,
             'teamSize': 1,
             'availability': 'Complete profile',
-            'notifyChannel': 'sms',
+            'notifyChannel': 'in_app',
             'notifyConsent': False,
             'created_at': '',
             'verified': False,
@@ -1633,62 +1646,42 @@ def create_work_offer():
     offer = data.get('offer') or {}
     if not worker_id or not isinstance(offer, dict):
         return jsonify(error='workerId and offer object are required.'), 400
-    # Resolve worker and consent from server-stored state instead of trusting browser-supplied consent.
-    with connect_db() as db:
-        saved = db.execute('SELECT payload FROM app_state WHERE id=1').fetchone()
-    saved_workers = json.loads(saved['payload']).get('workers', []) if saved else []
-    worker = next((w for w in saved_workers if str(w.get('id', '')) == worker_id), None)
-    if not isinstance(worker, dict) and worker_id.startswith('profile-'):
-        try:
-            profile_id = int(worker_id.removeprefix('profile-'))
-        except ValueError:
-            profile_id = 0
-        if profile_id:
-            with connect_db() as db:
-                profile = db.execute('''SELECT name,phone,notify_channel,notify_consent
-                                        FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
-            if profile:
-                worker = {'id': worker_id, 'name': profile['name'], 'phone': profile['phone'],
-                          'notifyChannel': profile['notify_channel'],
-                          'notifyConsent': bool(profile['notify_consent'])}
-    if not isinstance(worker, dict):
-        return jsonify(error='Worker profile was not found. Refresh and try again.'), 404
-    name = str(worker.get('name', '')).strip()[:120]
-    channel = str(worker.get('notifyChannel', 'sms')).strip().lower()
     job_title = str(offer.get('jobTitle', '')).strip()[:120]
     city = str(offer.get('city', '')).strip()[:100]
     wage = str(offer.get('wage', '')).strip()[:40]
-    if not name or not job_title or not city or not wage:
-        return jsonify(error='Worker, job title, city and wage are required.'), 400
-    if channel not in ('sms', 'whatsapp'):
-        return jsonify(error='Choose SMS or WhatsApp.'), 400
-    if worker.get('notifyConsent') is not True:
-        return jsonify(error='This worker has not opted in to work-offer notifications. Ask them to register and consent first.'), 400
+    if not job_title or not city or not wage:
+        return jsonify(error='Work title, city and wage are required.'), 400
     try:
-        phone = normalize_phone(worker.get('phone'))
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    body = (f'BUILDConnect work offer: {job_title} in {city}. Wage: Rs {wage}/day. '
-            'Open BUILDConnect or contact the employer for details. Reply STOP to opt out where supported.')
+        if worker_id.startswith('account-'):
+            worker_user_id = int(worker_id.removeprefix('account-'))
+        elif worker_id.startswith('profile-'):
+            profile_id = int(worker_id.removeprefix('profile-'))
+            with connect_db() as db:
+                linked = db.execute('''SELECT u.id FROM worker_profile_links l
+                                       JOIN users u ON u.id=l.user_id
+                                       WHERE l.profile_id=? AND u.role='Worker' AND u.status='approved'
+                                       UNION
+                                       SELECT u.id FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
+                                       WHERE wp.id=? AND u.role='Worker' AND u.status='approved'
+                                       LIMIT 1''', (profile_id, profile_id)).fetchone()
+            if not linked:
+                return jsonify(error='This profile is not linked to an approved Worker login.'), 400
+            worker_user_id = linked['id']
+        else:
+            return jsonify(error='Refresh the directory and select a registered Worker account.'), 400
+    except ValueError:
+        return jsonify(error='Invalid worker account reference.'), 400
     stamp = now()
-    status, provider_sid, error = 'failed', None, None
-    try:
-        message = send_work_notification(phone, channel, body, {'1': job_title, '2': city, '3': wage})
-        status, provider_sid = 'submitted', getattr(message, 'sid', None)
-    except Exception as exc:
-        # Keep the user-facing error useful without exposing credentials.
-        error = str(exc)[:500]
     with connect_db() as db:
-        cur = db.execute('''INSERT INTO work_offers(worker_name,phone,channel,job_title,city,wage,status,provider_sid,error,created_at)
-                            VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id''',
-                         (name, phone, channel, job_title, city, wage, status, provider_sid, error, stamp))
-        offer_id = cur.fetchone()['id']
+        worker = db.execute("SELECT id,name FROM users WHERE id=? AND role='Worker' AND status='approved'",
+                            (worker_user_id,)).fetchone()
+        if not worker:
+            return jsonify(error='Worker account was not found or is not approved.'), 404
+        body = f'Work: {job_title}. Location: {city}. Daily wage: ₹{wage}. Log in to BUILDConnect to review this offer and contact the sender.'
+        create_user_notification(db, worker_user_id, 'New work offer', body, kind='work_offer', link='/')
         db.execute('INSERT INTO api_events(event,payload,created_at) VALUES(?,?,?)',
-                   ('work_offer_' + status, json.dumps({'offer_id': offer_id, 'channel': channel, 'worker': name}), stamp))
-    if status == 'failed':
-        return jsonify(ok=False, offer_id=offer_id, status=status, error=error), 502
-    return jsonify(ok=True, offer_id=offer_id, status=status,
-                   message='Notification submitted to Twilio. This does not guarantee delivery; check provider status.'), 201
+                   ('work_offer_in_app', json.dumps({'worker_user_id': worker_user_id, 'sender_user_id': g.current_user['id']}), stamp))
+    return jsonify(ok=True, status='created', message='Work offer saved to the worker BUILDConnect notification inbox.'), 201
 
 
 @app.get('/api/work-offers')
