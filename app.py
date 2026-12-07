@@ -649,7 +649,7 @@ def list_professional_profiles():
                              FROM users u
                              JOIN professional_profiles p ON p.user_id=u.id
                              WHERE u.status='approved' AND u.role IN ('Engineer','Supplier')
-                             ORDER BY p.created_at DESC, u.name COLLATE NOCASE''').fetchall()
+                             ORDER BY p.created_at DESC, LOWER(u.name)''').fetchall()
     items = []
     for row in rows:
         items.append({
