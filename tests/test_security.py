@@ -741,5 +741,39 @@ class SecurityRegressionTests(unittest.TestCase):
         )
         self.assertEqual(rejected_role.status_code, 404)
 
+
+    def test_work_offer_is_saved_as_in_app_notification_without_twilio(self):
+        worker_id = self.create_user("in-app-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login().status_code, 200)
+        response = self.client.post("/api/work-offers", json={
+            "workerId": f"account-{worker_id}",
+            "offer": {"jobTitle": "Masonry work", "city": "Pune", "wage": "850"},
+        })
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["status"], "created")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("in-app-worker@example.test").status_code, 200)
+        notifications = self.client.get("/api/notifications")
+        self.assertEqual(notifications.status_code, 200)
+        offer = notifications.get_json()["items"][0]
+        self.assertEqual(offer["kind"], "work_offer")
+        self.assertIn("Masonry work", offer["body"])
+        self.assertIn("Pune", offer["body"])
+
+    def test_worker_directory_deduplicates_multiple_profiles_for_same_account(self):
+        worker_id = self.create_user("duplicate-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login("duplicate-worker@example.test").status_code, 200)
+        for name in ("Duplicate Worker Old", "Duplicate Worker New"):
+            self.client.post("/api/worker-profiles", json={
+                "name": name, "phone": "9876543210", "trade": "Masonry",
+                "skills": "Brickwork", "exp": 3, "city": "Pune",
+                "wage": 800, "teamSize": 1, "availability": "Immediate",
+            })
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login().status_code, 200)
+        response = self.client.get("/api/worker-profiles")
+        matches = [item for item in response.get_json()["items"] if item.get("user_id") == worker_id]
+        self.assertEqual(len(matches), 1)
+
 if __name__ == "__main__":
     unittest.main()
