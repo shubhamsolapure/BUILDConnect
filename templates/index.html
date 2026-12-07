@@ -354,6 +354,8 @@
             const [isEditingWorkerProfile, setIsEditingWorkerProfile] = useState(false);
             const [workerApplications, setWorkerApplications] = useState([]);
             const [workerAssignments, setWorkerAssignments] = useState([]);
+            const [workerDirectOffers, setWorkerDirectOffers] = useState([]);
+            const [sentDirectOffers, setSentDirectOffers] = useState([]);
             const [workerProjectsLoading, setWorkerProjectsLoading] = useState(false);
             const [workerProjectsError, setWorkerProjectsError] = useState('');
             const [workerProjectsNotice, setWorkerProjectsNotice] = useState('');
@@ -401,11 +403,13 @@
                         ['/api/worker/projects', 'Available projects'],
                         ['/api/worker/applications', 'My applications'],
                         ['/api/worker/my-profile', 'Worker profile'],
-                        ['/api/my/assignments', 'Project invitations']
+                        ['/api/my/assignments', 'Project invitations'],
+                        ['/api/my/work-offers', 'Direct work offers']
                     ];
                     const responses = await Promise.all(endpoints.map(([url]) => fetch(url, {headers: {'Accept': 'application/json'}})));
-                    const [pd, ad, wd, xd] = await Promise.all(responses.map((response, index) => readWorkerApiResponse(response, endpoints[index][1])));
+                    const [pd, ad, wd, xd, od] = await Promise.all(responses.map((response, index) => readWorkerApiResponse(response, endpoints[index][1])));
                     setWorkerAssignments(Array.isArray(xd.items) ? xd.items : []);
+                    setWorkerDirectOffers(Array.isArray(od.items) ? od.items : []);
                     setWorkerProjects(Array.isArray(pd.items) ? pd.items : []);
                     setWorkerApplications(Array.isArray(ad.items) ? ad.items : []);
                     setWorkerOwnProfile(wd.item || null);
@@ -476,14 +480,37 @@
                     await loadWorkspaceApplications(selectedOrganizationId);
                 } catch (error) { setWorkspaceError(error.message || 'Could not update application.'); }
             };
+            const loadSentDirectOffers = async () => {
+                try {
+                    const response = await fetch('/api/my/sent-work-offers');
+                    const data = await response.json();
+                    if (response.ok) setSentDirectOffers(Array.isArray(data.items) ? data.items : []);
+                } catch (_) {}
+            };
+            const respondToDirectOffer = async (offer, status) => {
+                setWorkerProjectsError(''); setWorkerProjectsNotice('');
+                try {
+                    const response = await fetch('/api/my/work-offers/' + offer.id, {
+                        method: 'PATCH', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({status})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not respond to this offer.');
+                    setWorkerProjectsNotice(data.message || 'Your response was sent to the offer sender.');
+                    await Promise.all([loadWorkerProjects(), loadNotifications()]);
+                } catch (error) { setWorkerProjectsError(error.message || 'Could not respond to this offer.'); }
+            };
             useEffect(() => {
                 if (authUser?.role === 'Worker') loadWorkerProjects();
                 else {
-                    setWorkerProjects([]); setWorkerApplications([]);
-                    if (authUser) fetch('/api/my/assignments').then(response => response.json()).then(data => {
-                        if (Array.isArray(data.items)) setWorkerAssignments(data.items);
-                    }).catch(() => setWorkerAssignments([]));
-                    else setWorkerAssignments([]);
+                    setWorkerProjects([]); setWorkerApplications([]); setWorkerDirectOffers([]);
+                    if (authUser) {
+                        fetch('/api/my/assignments').then(response => response.json()).then(data => {
+                            if (Array.isArray(data.items)) setWorkerAssignments(data.items);
+                        }).catch(() => setWorkerAssignments([]));
+                        if (['Homeowner','Engineer','Contractor'].includes(authUser.role)) loadSentDirectOffers();
+                        else setSentDirectOffers([]);
+                    } else { setWorkerAssignments([]); setSentDirectOffers([]); }
                 }
             }, [authUser]);
 
@@ -947,9 +974,10 @@
                             </div>}
                         </section>
                         <section className="rounded-2xl border border-violet-200 bg-white p-5 shadow-sm dark:border-violet-900 dark:bg-slate-900">
-                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Work Offers</h2><p className="mt-1 text-sm text-slate-500">Offers sent directly to your BUILDConnect account appear here, even when you were offline.</p></div><button onClick={loadNotifications} className="rounded-lg border px-3 py-2 text-sm">Refresh offers</button></div>
-                            {notifications.filter(item => item.kind === 'work_offer').length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-5 text-center text-sm text-slate-500">No work offers received yet. New offers will appear here when a homeowner, engineer or contractor sends one.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{notifications.filter(item => item.kind === 'work_offer').map(item => <article key={item.id} className="py-4">
-                                <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold">{item.title || 'New work offer'}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{item.body}</p><p className="mt-2 text-xs text-slate-500">{item.created_at ? new Date(item.created_at).toLocaleString() : ''} · {item.is_read ? 'Read' : 'New'}</p></div>{!item.is_read && <button onClick={() => markNotificationRead(item)} className="rounded-lg border px-3 py-2 text-sm">Mark as read</button>}</div>
+                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Work Offers & Notifications</h2><p className="mt-1 text-sm text-slate-500">Offers are stored in your account. Accepting or declining sends your decision directly to the person who offered the work.</p></div><button onClick={() => Promise.all([loadWorkerProjects(),loadNotifications()])} className="rounded-lg border px-3 py-2 text-sm">Refresh offers</button></div>
+                            {workerDirectOffers.length === 0 ? <p className="mt-4 rounded-xl border border-dashed p-5 text-center text-sm text-slate-500">No work offers received yet. New offers will appear here and in your Notifications.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerDirectOffers.map(item => <article key={item.id} className="py-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="font-semibold">{item.job_title}</p><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">From: <strong>{item.sender_name}</strong> ({item.sender_role})</p><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Location: {item.city} · Daily wage: ₹{item.wage}</p><p className="mt-2 text-xs text-slate-500">Received: {item.created_at ? new Date(item.created_at).toLocaleString() : ''} · Status: <strong className="capitalize">{item.status}</strong></p>{item.response_note && <p className="mt-1 text-sm text-slate-500">Your note: {item.response_note}</p>}</div>
+                                {item.status === 'pending' ? <div className="flex shrink-0 gap-2"><button onClick={() => respondToDirectOffer(item,'accepted')} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept offer</button><button onClick={() => respondToDirectOffer(item,'declined')} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div> : <span className={`rounded-full px-3 py-1 text-xs font-semibold ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{item.status === 'accepted' ? 'Accepted' : 'Declined'}</span>}</div>
                             </article>)}</div>}
                         </section>
                         <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-900 dark:bg-slate-900">
@@ -987,6 +1015,7 @@
 
                     {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
                     {authUser.role === 'Admin' && <AdminTrustPanel showToast={showToast} />}
+                    {['Homeowner','Engineer','Contractor'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-violet-200 bg-white p-5 shadow-sm dark:border-violet-900 dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Work Offers I Sent</h2><p className="text-sm text-slate-500">Track worker responses. When a worker accepts or declines, the status appears here and a notification is sent to you.</p></div><button onClick={loadSentDirectOffers} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{sentDirectOffers.length === 0 ? <p className="mt-3 text-sm text-slate-500">You have not sent any direct work offers yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{sentDirectOffers.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.job_title} · {item.worker_name}</p><p className="text-xs text-slate-500">{item.city} · ₹{item.wage}/day · Sent {item.created_at ? new Date(item.created_at).toLocaleString() : ''}</p>{item.response_note && <p className="mt-1 text-sm text-slate-500">Worker note: {item.response_note}</p>}</div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${item.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : item.status === 'declined' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{item.status}</span></div>)}</div>}</div></section>}
                     {['Engineer','Supplier'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">My project assignments</h2><p className="text-sm text-slate-500">Invitations from homeowners and contractors appear here.</p></div><button onClick={() => fetch('/api/my/assignments').then(r => r.json()).then(d => setWorkerAssignments(Array.isArray(d.items) ? d.items : []))} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{workerAssignments.length === 0 ? <p className="mt-3 text-sm text-slate-500">No project invitations yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerAssignments.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.project_title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Invited by {item.assigned_by_name} · {item.status}</p>{item.message && <p className="mt-1 text-sm">{item.message}</p>}</div>{item.status === 'pending' && <div className="flex gap-2"><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'accepted'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not accept assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'accepted'} : x)); showToast('Project assignment accepted.'); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept</button><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'declined'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not decline assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'declined'} : x)); showToast('Project assignment declined.'); }} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div>}</div>)}</div>}</div></section>}
 
 
