@@ -886,6 +886,24 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/my/site-issues").status_code, 403)
         self.assertEqual(self.client.post("/api/my/site-issues", json={"title": "Blocked"}).status_code, 403)
 
+    def test_worker_my_profile_uses_phone_fallback_for_legacy_unlinked_profile(self):
+        worker_id = self.create_user("legacy-profile-worker@example.test", "Worker", "approved")
+        with buildconnect.connect_db() as db:
+            db.execute("UPDATE users SET phone=? WHERE id=?", ("9876543210", worker_id))
+            db.execute(
+                """INSERT INTO worker_profiles
+                   (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
+                    notify_channel,notify_consent,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (None, "Legacy Worker", "9876543210", "Masonry", '["Brickwork"]', 5,
+                 "Pune", 900, 1, "Immediate", "sms", 0, buildconnect.now()),
+            )
+        self.assertEqual(self.login("legacy-profile-worker@example.test").status_code, 200)
+        response = self.client.get("/api/worker/my-profile")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["item"]["name"], "Legacy Worker")
+        self.assertEqual(response.get_json()["item"]["trade"], "Masonry")
+
     def test_worker_directory_deduplicates_multiple_profiles_for_same_account(self):
         worker_id = self.create_user("duplicate-worker@example.test", "Worker", "approved")
         self.assertEqual(self.login("duplicate-worker@example.test").status_code, 200)
