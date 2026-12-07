@@ -1078,8 +1078,13 @@ def list_workspace_applications(organization_id):
             return jsonify(error='You cannot view project applications in this workspace.'), 403
         rows = db.execute("""SELECT a.id, a.record_id, a.worker_id, a.message, a.status, a.created_at,
                                     u.name AS worker_name, u.email AS worker_email,
-                                    u.phone AS worker_phone, r.title AS project_title
+                                    u.phone AS worker_phone, r.title AS project_title,
+                                    wp.trade AS worker_trade, wp.skills AS worker_skills,
+                                    wp.exp AS worker_experience, wp.city AS worker_city,
+                                    wp.availability AS worker_availability, wp.wage AS worker_expected_wage
                              FROM project_applications a JOIN users u ON u.id=a.worker_id
+                             LEFT JOIN worker_profile_links wpl ON wpl.user_id=u.id
+                             LEFT JOIN worker_profiles wp ON wp.id=wpl.profile_id
                              JOIN workspace_records r ON r.id=a.record_id
                              WHERE a.organization_id=? ORDER BY a.id DESC LIMIT 500""",
                           (organization_id,)).fetchall()
@@ -1946,8 +1951,15 @@ def list_my_sent_work_offers():
     with connect_db() as db:
         rows = db.execute('''SELECT o.id,o.job_title,o.city,o.wage,o.status,o.response_note,o.created_at,o.updated_at,
                                     w.name AS worker_name,
-                                    CASE WHEN o.status='accepted' THEN w.phone ELSE NULL END AS worker_phone
+                                    CASE WHEN o.status='accepted' THEN w.phone ELSE NULL END AS worker_phone,
+                                    CASE WHEN o.status='accepted' THEN wp.trade ELSE NULL END AS worker_trade,
+                                    CASE WHEN o.status='accepted' THEN wp.skills ELSE NULL END AS worker_skills,
+                                    CASE WHEN o.status='accepted' THEN wp.exp ELSE NULL END AS worker_experience,
+                                    CASE WHEN o.status='accepted' THEN wp.city ELSE NULL END AS worker_city,
+                                    CASE WHEN o.status='accepted' THEN wp.availability ELSE NULL END AS worker_availability
                              FROM direct_work_offers o JOIN users w ON w.id=o.worker_user_id
+                             LEFT JOIN worker_profile_links wpl ON wpl.user_id=w.id
+                             LEFT JOIN worker_profiles wp ON wp.id=wpl.profile_id
                              WHERE o.sender_user_id=? ORDER BY o.id DESC LIMIT 100''',
                           (g.current_user['id'],)).fetchall()
     return jsonify(items=[dict(row) for row in rows])
