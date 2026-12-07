@@ -151,12 +151,8 @@
             { id: 'proj-2', name: 'Emerald Heights Duplex', location: 'Whitefield, Bengaluru', area: 2400, budget: 5200000, spent: 3900000, stage: 'Finishing & Tiles', image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=500&auto=format&fit=crop&q=60' }
         ];
 
-        const INITIAL_WORKERS = [
-            { id: 'w-1', name: 'Ramesh Patil', trade: 'Masonry', skills: ['Brickwork', 'Plastering', 'Concrete Pouring'], exp: 12, city: 'Pune', wage: 850, availability: 'Immediate', teamSize: 6, rating: 4.8, verified: true, phone: '+91 98220 12345', status: 'Available' },
-            { id: 'w-2', name: 'Suresh Kumar', trade: 'Bar Bending', skills: ['Steel Framing', 'Column Binding', 'Slab Mesh'], exp: 8, city: 'Pune', wage: 900, availability: 'In 3 Days', teamSize: 4, rating: 4.6, verified: true, phone: '+91 97654 88123', status: 'Busy' },
-            { id: 'w-3', name: 'Ganesh Shinde', trade: 'Plumbing', skills: ['Piping', 'Sanitary Fitting', 'Leakage Repair'], exp: 10, city: 'Mumbai', wage: 950, availability: 'Immediate', teamSize: 2, rating: 4.9, verified: true, phone: '+91 91234 56789', status: 'Available' },
-            { id: 'w-4', name: 'Mahesh Verma', trade: 'Painting', skills: ['Exterior Emulsion', 'POP Work', 'Texture Paint'], exp: 6, city: 'Bengaluru', wage: 750, availability: 'Immediate', teamSize: 5, rating: 4.5, verified: false, phone: '+91 99887 76655', status: 'Available' }
-        ];
+        // Workforce counts and listings must come from approved, database-backed worker profiles.
+        const INITIAL_WORKERS = [];
 
         const INITIAL_PROFS = [
             { id: 'p-1', name: 'Ar. Ananya Deshmukh', category: 'Architect', exp: 14, city: 'Pune', rate: '₹60 / sq.ft', rating: 4.9, projects: 42, image: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80', verified: true, bio: 'Specializing in sustainable, climate-resilient residential design and space optimization.' },
@@ -309,6 +305,8 @@
             const [unreadNotifications, setUnreadNotifications] = useState(0);
             const [notificationsOpen, setNotificationsOpen] = useState(false);
             const [dashboardSummary, setDashboardSummary] = useState(null);
+            const [workersDataReady, setWorkersDataReady] = useState(false);
+            const [workersDataError, setWorkersDataError] = useState('');
             const loadNotifications = async () => {
                 try {
                     const response = await fetch('/api/notifications');
@@ -328,12 +326,24 @@
             };
             useEffect(() => {
                 if (!authUser) { setNotifications([]); setUnreadNotifications(0); setDashboardSummary(null); return; }
+                let cancelled = false;
                 const loadSummary = async () => {
-                    try { const response = await fetch('/api/dashboard/summary'); const data = await response.json(); if (response.ok) setDashboardSummary(data.summary || null); } catch (_) {}
+                    try { const response = await fetch('/api/dashboard/summary'); const data = await response.json(); if (response.ok && !cancelled) setDashboardSummary(data.summary || null); } catch (_) {}
                 };
-                loadNotifications(); loadSummary();
-                const refresh = window.setInterval(() => { loadNotifications(); loadSummary(); }, 60000);
-                return () => window.clearInterval(refresh);
+                const loadWorkers = async () => {
+                    try {
+                        const response = await fetch('/api/worker-profiles', {headers:{'Accept':'application/json'}});
+                        const data = await response.json();
+                        if (!response.ok) throw new Error(data.error || 'Could not load the live workforce count.');
+                        if (!cancelled) { setWorkers(Array.isArray(data.items) ? data.items : []); setWorkersDataError(''); setWorkersDataReady(true); }
+                    } catch (error) {
+                        if (!cancelled) { setWorkersDataError(error.message || 'Could not load the live workforce count.'); setWorkersDataReady(false); }
+                    }
+                };
+                setWorkersDataReady(false); setWorkersDataError('');
+                loadNotifications(); loadSummary(); loadWorkers();
+                const refresh = window.setInterval(() => { loadNotifications(); loadSummary(); loadWorkers(); }, 60000);
+                return () => { cancelled = true; window.clearInterval(refresh); };
             }, [authUser]);
             // Organization-scoped workspace data. These records use the membership-protected API,
             // separately from the legacy Admin-only shared demo state below.
@@ -1695,9 +1705,9 @@
 
                             <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
                                 <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Active Workforce</span>
-                                <div className="text-2xl font-bold text-navy-900 dark:text-white mt-1">{workers.length} Skilled Workers</div>
+                                <div className="text-2xl font-bold text-navy-900 dark:text-white mt-1">{workersDataReady ? workers.length : '—'} Skilled Workers</div>
                                 <span className="inline-block mt-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded">
-                                    {workers.filter(w => w.status === 'Available').length} Available for Deployment
+                                    {workersDataReady ? workers.filter(w => w.status === 'Available').length : '—'} Available for Deployment
                                 </span>
                             </div>
 
@@ -2019,19 +2029,8 @@
                 }).then(data => {
                     if (cancelled) return;
                     const profiles = Array.isArray(data.items) ? data.items : [];
-                    setWorkers(current => {
-                        const merged = [...profiles, ...current];
-                        const seen = new Set();
-                        return merged.filter(worker => {
-                            const userKey = worker.user_id ? 'user:' + String(worker.user_id) : '';
-                            const phoneKey = worker.phone ? 'phone:' + String(worker.phone).replace(/\\D/g, '').slice(-10) : '';
-                            const nameCityKey = worker.name ? 'person:' + String(worker.name).trim().toLowerCase() + ':' + String(worker.city || '').trim().toLowerCase() : '';
-                            const keys = [userKey, phoneKey, nameCityKey].filter(Boolean);
-                            if (keys.some(key => seen.has(key))) return false;
-                            keys.forEach(key => seen.add(key));
-                            return true;
-                        });
-                    });
+                    // The API is authoritative; never append seeded/demo workers to real accounts.
+                    setWorkers(profiles);
                 }).catch(error => {
                     if (!cancelled) setWorkersLoadError(error.message || 'Could not load worker directory.');
                 }).finally(() => {
