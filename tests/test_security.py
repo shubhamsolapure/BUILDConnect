@@ -919,5 +919,32 @@ class SecurityRegressionTests(unittest.TestCase):
         matches = [item for item in response.get_json()["items"] if item.get("user_id") == worker_id]
         self.assertEqual(len(matches), 1)
 
+    def test_public_pwa_manifest_service_worker_icon_and_offline_page(self):
+        manifest_response = self.client.get("/manifest.webmanifest")
+        self.assertEqual(manifest_response.status_code, 200)
+        self.assertIn("application/manifest+json", manifest_response.content_type)
+        manifest = manifest_response.get_json()
+        self.assertEqual(manifest["name"].split(" — ")[0], "BUILDConnect")
+        self.assertEqual(manifest["start_url"], "/?source=pwa")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertFalse(manifest["prefer_related_applications"])
+        self.assertTrue(any(icon["sizes"] == "192x192" for icon in manifest["icons"]))
+        self.assertTrue(any(icon["sizes"] == "512x512" for icon in manifest["icons"]))
+
+        worker = self.client.get("/sw.js")
+        self.assertEqual(worker.status_code, 200)
+        self.assertIn("Service-Worker-Allowed", worker.headers)
+        self.assertIn("event.respondWith", worker.get_data(as_text=True))
+        self.assertIn("Never cache API data", worker.get_data(as_text=True))
+
+        icon = self.client.get("/buildconnect-icon.svg")
+        self.assertEqual(icon.status_code, 200)
+        self.assertIn("image/svg+xml", icon.content_type)
+        self.assertIn("<svg", icon.get_data(as_text=True))
+
+        offline = self.client.get("/offline.html")
+        self.assertEqual(offline.status_code, 200)
+        self.assertIn("internet connection", offline.get_data(as_text=True).lower())
+
 if __name__ == "__main__":
     unittest.main()
