@@ -642,10 +642,9 @@ class SecurityRegressionTests(unittest.TestCase):
             json={"assignee_user_id": worker_id, "message": "Please review the masonry work."},
         )
         self.assertEqual(invited.status_code, 201, invited.get_json())
-        self.assertEqual(self.client.get("/api/notifications").get_json()["unread_count"], 1)
-
         self.client.post("/api/auth/logout")
         self.assertEqual(self.login("assigned-worker@example.test").status_code, 200)
+        self.assertEqual(self.client.get("/api/notifications").get_json()["unread_count"], 1)
         assignments = self.client.get("/api/my/assignments")
         self.assertEqual(assignments.status_code, 200, assignments.get_json())
         assignment = assignments.get_json()["items"][0]
@@ -664,6 +663,7 @@ class SecurityRegressionTests(unittest.TestCase):
         workspace_assignments = self.client.get(f"/api/organizations/{organization_id}/assignments")
         self.assertEqual(workspace_assignments.status_code, 200)
         self.assertEqual(workspace_assignments.get_json()["items"][0]["status"], "accepted")
+        self.assertEqual(self.client.get("/api/notifications").get_json()["unread_count"], 1)
 
     def test_project_assignment_rejects_unapproved_and_wrong_role_accounts(self):
         self.assertEqual(self.login().status_code, 200)
