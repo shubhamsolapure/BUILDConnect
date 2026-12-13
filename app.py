@@ -1882,33 +1882,7 @@ def normalize_phone(phone):
     return value
 
 
-def send_work_notification(phone, channel, body, template_vars=None):
-    'Send via Twilio. Secrets are read only from environment variables.'
-    from twilio.rest import Client
-    account_sid = os.environ.get('TWILIO_ACCOUNT_SID', '').strip()
-    auth_token = os.environ.get('TWILIO_AUTH_TOKEN', '').strip()
-    if not account_sid or not auth_token:
-        raise RuntimeError('Twilio is not configured yet. Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN.')
-    client = Client(account_sid, auth_token)
-    if channel == 'whatsapp':
-        sender = os.environ.get('TWILIO_WHATSAPP_FROM', '').strip()
-        if not sender:
-            raise RuntimeError('Set TWILIO_WHATSAPP_FROM to your Twilio WhatsApp sender, e.g. whatsapp:+14155238886.')
-        to = 'whatsapp:' + phone
-        content_sid = os.environ.get('TWILIO_WHATSAPP_CONTENT_SID', '').strip()
-        if content_sid:
-            # The approved WhatsApp template must contain placeholders {{1}}, {{2}}, {{3}}.
-            return client.messages.create(
-                from_=sender, to=to, content_sid=content_sid,
-                content_variables=json.dumps(template_vars or {})
-            )
-        # Free-form WhatsApp text is generally allowed only during the 24-hour user-initiated window.
-        return client.messages.create(from_=sender, to=to, body=body)
-    sender = os.environ.get('TWILIO_SMS_FROM', '').strip()
-    if not sender:
-        raise RuntimeError('Set TWILIO_SMS_FROM to your Twilio SMS-enabled phone number.')
-    return client.messages.create(from_=sender, to=phone, body=body)
-
+# Work offers are delivered through the database-backed in-app notification system.
 
 @app.post('/api/work-offers')
 @login_required

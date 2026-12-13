@@ -7,6 +7,7 @@ BUILDConnect is a First-Year Engineering Design & Innovation (EDI) prototype for
 - **Backend:** Python 3.12+, Flask, Gunicorn
 - **Frontend:** React 18, Babel Standalone, Tailwind CSS and Lucide Icons in `templates/index.html`
 - **Production database:** Neon PostgreSQL through `DATABASE_URL`
+- **Notifications:** database-backed in-app notifications (no paid SMS/WhatsApp provider)
 - **Local development database:** SQLite
 - **Hosting:** Flask web service (for example, Render) with Neon PostgreSQL
 
@@ -48,7 +49,7 @@ Homeowner, Engineer, Contractor and Supplier accounts can send work offers to an
 3. The Worker can accept or decline from the notification or the dedicated Work Offers page.
 4. The sender receives an in-app response notification and can track the status from **Offers Sent**.
 
-Offer responses have separate status values: `pending`, `accepted` or `declined`. Sending a direct work offer does not automatically create a project assignment or employment contract. The direct offer workflow uses BUILDConnect in-app notifications only; it does not send SMS or WhatsApp messages.
+Offer responses have separate status values: `pending`, `accepted` or `declined`. Sending a direct work offer does not automatically create a project assignment or employment contract. The direct offer workflow uses BUILDConnect in-app notifications only; it does not send SMS or WhatsApp messages. No Twilio account or paid messaging credentials are required.
 
 ### Project workspaces and invitations
 

@@ -1297,17 +1297,6 @@
                 setTimeout(() => setToastMessage(null), 3500);
             };
 
-            // Reset Data Function
-            const handleResetData = () => {
-                if(confirm("Reset all demo data back to default factory settings?")) {
-                    setProjects(INITIAL_PROJECTS);
-                    setWorkers(INITIAL_WORKERS);
-                    setSurplus(INITIAL_SURPLUS);
-                    setIssues(INITIAL_ISSUES);
-                    showToast("Demo environment reset successfully!");
-                }
-            };
-
             const normalizedSearch = globalSearch.trim().toLocaleLowerCase();
             const globalSearchResults = normalizedSearch ? [
                 ...projects.filter(item => [item.name, item.location, item.stage].some(value => String(value || '').toLocaleLowerCase().includes(normalizedSearch)))
@@ -1974,7 +1963,7 @@
                                         <span>BUILDConnect</span>
                                     </div>
                                     <p className="text-slate-400 text-xs leading-relaxed">
-                                        A construction planning and workforce coordination prototype with account-based worker offers, project applications, and site issue tracking.
+                                        Construction workforce and project coordination for homeowners and building professionals, with account-based worker offers, project applications, and site issue tracking.
                                     </p>
                                 </div>
                                 <div>
@@ -1998,12 +1987,12 @@
                                 <div>
                                     <h4 className="text-white font-semibold mb-2">EDI Project Note</h4>
                                     <p className="text-slate-400 text-xs leading-relaxed">
-                                        First-Year Engineering Design & Innovation (EDI) Prototype. Fictional demo data for Indian construction context.
+                                        Developed as an Engineering Design & Innovation project. Sample listings and reference figures are illustrative; account-based hiring and project workflows use saved records.
                                     </p>
                                 </div>
                             </div>
                             <div className="pt-4 border-t border-navy-900 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs">
-                                <p>© 2026 BUILDConnect India Platform · EDI Demonstration. Privacy and legal documents are not yet published.</p>
+                                <p>© 2026 BUILDConnect India Platform · EDI Project. Sample prices and marketplace listings are illustrative.</p>
                             </div>
                         </div>
                     </footer>

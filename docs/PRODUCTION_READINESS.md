@@ -38,7 +38,7 @@ This project is being hardened incrementally. Passing automated tests does **not
 - The legacy dashboard data and sample marketplace profiles still include demo/sample content and are not equivalent to fully tenant-isolated, verified listings. Do not represent sample people, availability, prices, ratings, or project details as verified facts.
 - Existing legacy shared data has not been migrated into organization workspaces. Do not assume it belongs to the logged-in user.
 - This release does not provide email verification, secure password-reset flow, MFA, an independent rate limit by IP/device, audit-log retention controls, ownership transfer, billing, dispute handling, or a full privacy/consent lifecycle.
-- SMS/WhatsApp workflows need provider configuration, verified opt-in, delivery-status callbacks, and compliant opt-out processing before production use. A successful provider submission is not proof of delivery.
+- Work offers and status updates use database-backed in-app notifications. SMS and WhatsApp delivery are intentionally not configured; no paid messaging provider is required.
 - A production launch should include independent security review, dependency scanning, backup/restore drills, accessibility/browser testing, privacy/terms review, and monitoring/alerting.
 
-Never paste passwords, API tokens, database URLs, or Twilio credentials into source files or support chats.
+Never paste passwords, API tokens, or database URLs into source files or support chats.
