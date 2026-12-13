@@ -137,6 +137,99 @@
         .bc-action-row:hover { transform:translateY(-1px); }
         @media(max-width:640px){ .bc-dashboard-overview { padding:1rem; } .bc-dashboard-hero { border-radius:1rem; } }
 
+    
+        /* BUILDConnect depth + motion refresh */
+        :root {
+          --bc-ease: cubic-bezier(.2,.75,.25,1);
+          --bc-lift-shadow: 0 22px 48px rgba(15, 42, 67, .13), 0 5px 14px rgba(15, 42, 67, .06);
+        }
+        body {
+          background:
+            radial-gradient(ellipse at 8% 3%, rgba(45,212,191,.12), transparent 34rem),
+            radial-gradient(ellipse at 96% 18%, rgba(96,165,250,.12), transparent 32rem),
+            linear-gradient(145deg,#f8fbff 0%,#f2f7fb 48%,#f8fafc 100%);
+          background-attachment: fixed;
+        }
+        #root { isolation:isolate; }
+        #root > * { animation: bc-enter .55s var(--bc-ease) both; }
+        #root .bc-dashboard-hero {
+          border: 1px solid rgba(255,255,255,.18);
+          box-shadow: 0 24px 55px rgba(16,42,67,.22), inset 0 1px 0 rgba(255,255,255,.16);
+          background:
+            radial-gradient(ellipse at 78% 12%,rgba(94,234,212,.3),transparent 31%),
+            radial-gradient(ellipse at 15% 110%,rgba(96,165,250,.22),transparent 40%),
+            linear-gradient(120deg,#0b1d30 0%,#163d59 54%,#0f766e 115%);
+        }
+        #root .bc-metric-card,
+        #root .rounded-2xl.border,
+        #root .rounded-xl.border,
+        #root .rounded-3xl.border {
+          transform: translateZ(0);
+          transition: transform .28s var(--bc-ease), box-shadow .28s var(--bc-ease),
+                      border-color .28s ease, background-color .28s ease;
+        }
+        #root .bc-metric-card:hover,
+        #root .rounded-2xl.border:hover,
+        #root .rounded-xl.border:hover,
+        #root .rounded-3xl.border:hover {
+          transform: translateY(-4px) perspective(900px) rotateX(.45deg);
+          box-shadow: var(--bc-lift-shadow);
+          border-color: rgba(13,148,136,.28);
+        }
+        #root button:not(:disabled) {
+          position:relative;
+          overflow:hidden;
+          transition: transform .22s var(--bc-ease), box-shadow .22s var(--bc-ease),
+                      background-color .22s ease, border-color .22s ease;
+        }
+        #root button:not(:disabled):hover {
+          transform: translateY(-1.5px);
+          box-shadow: 0 8px 18px rgba(15,42,67,.12);
+        }
+        #root button:not(:disabled):active {
+          transform: translateY(0) scale(.985);
+          box-shadow:none;
+        }
+        #root a, #root input, #root select, #root textarea {
+          transition: color .2s ease, background-color .2s ease, border-color .2s ease,
+                      box-shadow .2s ease;
+        }
+        #root img {
+          transition: transform .45s var(--bc-ease), filter .35s ease;
+        }
+        #root .group:hover img { transform: scale(1.035); }
+        #root .shadow, #root .shadow-md, #root .shadow-lg, #root .shadow-xl {
+          box-shadow: 0 10px 26px rgba(15,42,67,.075), 0 2px 6px rgba(15,42,67,.035);
+        }
+        #root .bg-white {
+          background-image: linear-gradient(145deg,rgba(255,255,255,1),rgba(249,252,255,.96));
+        }
+        #root nav, #root header {
+          backdrop-filter: saturate(140%) blur(14px);
+          -webkit-backdrop-filter: saturate(140%) blur(14px);
+        }
+        @keyframes bc-enter {
+          from { opacity:0; transform:translateY(8px); }
+          to { opacity:1; transform:translateY(0); }
+        }
+        @media (max-width:768px) {
+          body { background-attachment:scroll; }
+          #root .bc-metric-card:hover,
+          #root .rounded-2xl.border:hover,
+          #root .rounded-xl.border:hover,
+          #root .rounded-3xl.border:hover { transform:translateY(-2px); }
+        }
+        @media (prefers-reduced-motion:reduce) {
+          #root > * { animation:none; }
+          #root .bc-metric-card, #root .rounded-2xl.border, #root .rounded-xl.border,
+          #root .rounded-3xl.border, #root button, #root img { transition:none!important; }
+          #root .bc-metric-card:hover, #root .rounded-2xl.border:hover,
+          #root .rounded-xl.border:hover, #root .rounded-3xl.border:hover,
+          #root button:not(:disabled):hover, #root button:not(:disabled):active {
+            transform:none!important;
+          }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
