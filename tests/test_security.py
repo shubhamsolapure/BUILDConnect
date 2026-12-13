@@ -1065,6 +1065,11 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertNotIn("locationLat", payload["items"][0])
         self.assertNotIn("locationLon", payload["items"][0])
 
+        # Incomplete accounts without a shared work location must not appear in radius results.
+        incomplete_id = self.create_user("incomplete-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.client.get("/api/worker-profiles?lat=18.5074&lon=73.8077&radius_km=25").status_code, 200)
+        self.assertNotIn(incomplete_id, [item.get("user_id") for item in self.client.get("/api/worker-profiles?lat=18.5074&lon=73.8077&radius_km=25").get_json()["items"]])
+
     def test_public_pwa_manifest_service_worker_icon_and_offline_page(self):
         manifest_response = self.client.get("/manifest.webmanifest")
         self.assertEqual(manifest_response.status_code, 200)
