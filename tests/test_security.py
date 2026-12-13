@@ -1029,6 +1029,47 @@ class SecurityRegressionTests(unittest.TestCase):
         matches = [item for item in response.get_json()["items"] if item.get("user_id") == worker_id]
         self.assertEqual(len(matches), 1)
 
+    def test_nearby_worker_search_sorts_by_distance_and_hides_exact_coordinates(self):
+        near_id = self.create_user("near-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login("near-worker@example.test").status_code, 200)
+        near_response = self.client.post("/api/worker-profiles", json={
+            "name": "Nearby Mason", "phone": "9876543210", "trade": "Masonry",
+            "skills": "Brickwork", "exp": 4, "city": "Pune", "wage": 850,
+            "teamSize": 1, "availability": "Immediate",
+            "locationLat": 18.5074, "locationLon": 73.8077,
+        })
+        self.assertEqual(near_response.status_code, 201, near_response.get_json())
+        self.client.post("/api/auth/logout")
+
+        far_id = self.create_user("far-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.login("far-worker@example.test").status_code, 200)
+        far_response = self.client.post("/api/worker-profiles", json={
+            "name": "Far Mason", "phone": "9876543211", "trade": "Masonry",
+            "skills": "Brickwork", "exp": 5, "city": "Mumbai", "wage": 900,
+            "teamSize": 1, "availability": "Immediate",
+            "locationLat": 19.0760, "locationLon": 72.8777,
+        })
+        self.assertEqual(far_response.status_code, 201, far_response.get_json())
+        self.client.post("/api/auth/logout")
+
+        self.assertEqual(self.login().status_code, 200)
+        response = self.client.get("/api/worker-profiles?lat=18.5074&lon=73.8077&radius_km=25")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        payload = response.get_json()
+        self.assertTrue(payload["nearby"])
+        self.assertEqual(payload["radius_km"], 25)
+        self.assertEqual([item["user_id"] for item in payload["items"]], [near_id])
+        self.assertEqual(payload["items"][0]["distance_km"], 0.0)
+        self.assertNotIn("location_lat", payload["items"][0])
+        self.assertNotIn("location_lon", payload["items"][0])
+        self.assertNotIn("locationLat", payload["items"][0])
+        self.assertNotIn("locationLon", payload["items"][0])
+
+        # Incomplete accounts without a shared work location must not appear in radius results.
+        incomplete_id = self.create_user("incomplete-worker@example.test", "Worker", "approved")
+        self.assertEqual(self.client.get("/api/worker-profiles?lat=18.5074&lon=73.8077&radius_km=25").status_code, 200)
+        self.assertNotIn(incomplete_id, [item.get("user_id") for item in self.client.get("/api/worker-profiles?lat=18.5074&lon=73.8077&radius_km=25").get_json()["items"]])
+
     def test_public_pwa_manifest_service_worker_icon_and_offline_page(self):
         manifest_response = self.client.get("/manifest.webmanifest")
         self.assertEqual(manifest_response.status_code, 200)
