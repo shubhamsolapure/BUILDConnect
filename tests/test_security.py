@@ -594,6 +594,45 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(item["title"], "OPC cement")
         self.assertEqual(item["payload"]["quantity"], 100)
 
+    def test_project_operations_records_persist_and_are_organization_scoped(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        operations = [
+            ("task", "Pour foundation", {"status": "In Progress", "due_date": "2026-12-20", "priority": "High"}),
+            ("milestone", "Foundation complete", {"status": "Pending", "due_date": "2026-12-24"}),
+            ("site_log", "Daily site report", {"report_date": "2026-12-13", "work_completed": "Excavation completed"}),
+            ("expense", "Cement delivery", {"amount": 12500.0, "category": "Materials", "expense_date": "2026-12-13"}),
+        ]
+        for record_type, title, payload in operations:
+            with self.subTest(record_type=record_type):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records",
+                    json={"record_type": record_type, "title": title, "payload": payload},
+                )
+                self.assertEqual(response.status_code, 201, response.get_json())
+        listed = self.client.get(f"/api/organizations/{organization_id}/records")
+        self.assertEqual(listed.status_code, 200)
+        items = listed.get_json()["items"]
+        for record_type, title, payload in operations:
+            item = next(row for row in items if row["record_type"] == record_type)
+            self.assertEqual(item["title"], title)
+            for key, value in payload.items():
+                self.assertEqual(item["payload"][key], value)
+
+    def test_worker_cannot_create_project_operations_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("operations-worker@example.test", "Worker", "approved")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("operations-worker@example.test").status_code, 200)
+        for record_type in ("task", "milestone", "site_log", "expense"):
+            with self.subTest(record_type=record_type):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records",
+                    json={"record_type": record_type, "title": "Should be blocked", "payload": {}},
+                )
+                self.assertEqual(response.status_code, 403)
+
     def test_worker_cannot_create_procurement_request(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
