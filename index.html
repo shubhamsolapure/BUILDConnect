@@ -230,6 +230,56 @@
           }
         }
 
+    
+        /* Premium homepage hero + responsive construction illustration */
+        #root .bc-home-hero {
+          isolation:isolate; min-height:390px;
+          background:radial-gradient(ellipse at 77% 44%,rgba(45,212,191,.24),transparent 34%),radial-gradient(ellipse at 8% 100%,rgba(96,165,250,.2),transparent 40%),linear-gradient(125deg,#091a2c 0%,#123652 54%,#0d655f 115%);
+          box-shadow:0 28px 70px rgba(10,35,56,.24),inset 0 1px 0 rgba(255,255,255,.12);
+        }
+        #root .bc-home-hero:before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.22;background-image:linear-gradient(rgba(255,255,255,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.09) 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(110deg,transparent,black 72%);}
+        .bc-construction-scene {height:330px;perspective:1000px;isolation:isolate;filter:drop-shadow(0 25px 30px rgba(0,0,0,.16));}
+        .bc-scene-glow {position:absolute;width:70%;height:70%;left:15%;top:12%;border-radius:50%;background:rgba(45,212,191,.19);filter:blur(38px);}
+        .bc-scene-grid {position:absolute;inset:10% 0 0;opacity:.18;transform:rotateX(62deg) rotateZ(-25deg) scale(1.15);background-image:linear-gradient(rgba(153,246,228,.7) 1px,transparent 1px),linear-gradient(90deg,rgba(153,246,228,.7) 1px,transparent 1px);background-size:27px 27px;mask-image:linear-gradient(to bottom,transparent,#000 35%,transparent);}
+        .bc-site-platform {position:absolute;left:12%;right:8%;bottom:14%;height:24%;transform:rotateX(58deg) rotateZ(-18deg);border:1px solid rgba(153,246,228,.35);border-radius:12px;background:linear-gradient(135deg,rgba(94,234,212,.18),rgba(59,130,246,.08));box-shadow:0 18px 35px rgba(0,0,0,.18);}
+        .bc-building {position:absolute;bottom:27%;transform-style:preserve-3d;display:grid;grid-template-columns:repeat(2,1fr);gap:7px;padding:11px;border:1px solid rgba(226,255,251,.55);background:linear-gradient(135deg,rgba(204,251,241,.28),rgba(59,130,246,.16));box-shadow:inset -12px 0 0 rgba(8,47,73,.23),0 15px 30px rgba(0,0,0,.12);}
+        .bc-building span {display:block;border:1px solid rgba(204,251,241,.65);background:linear-gradient(145deg,rgba(153,246,228,.8),rgba(56,189,248,.22));box-shadow:inset 0 0 10px rgba(255,255,255,.18);}
+        .bc-building-front {width:34%;height:48%;left:39%;transform:skewY(-5deg) rotateY(-9deg);grid-template-rows:repeat(4,1fr);}
+        .bc-building-back {width:25%;height:35%;left:18%;bottom:31%;opacity:.65;transform:skewY(7deg) rotateY(12deg);grid-template-rows:repeat(2,1fr);}
+        .bc-crane-mast {position:absolute;left:64%;top:9%;height:65%;width:5px;background:linear-gradient(90deg,#fbbf24,#fef3c7,#d97706);box-shadow:0 0 14px rgba(251,191,36,.28);transform:rotate(1deg);transform-origin:bottom;}
+        .bc-crane-arm {position:absolute;left:47%;top:10%;width:38%;height:5px;background:linear-gradient(90deg,#f59e0b,#fde68a);transform:rotate(-2deg);transform-origin:right;box-shadow:0 0 12px rgba(251,191,36,.24);}
+        .bc-crane-arm:after {content:"";position:absolute;right:0;top:0;width:26%;height:15px;border-top:2px solid #fde68a;border-right:2px solid #fde68a;transform:skewY(-22deg);}
+        .bc-crane-cable {position:absolute;left:80%;top:12%;height:22%;width:1px;background:#fde68a;animation:bc-cable-sway 4s ease-in-out infinite;transform-origin:top;}
+        .bc-scene-orbit {position:absolute;border:1px solid rgba(153,246,228,.22);border-radius:50%;transform:rotate(-25deg);pointer-events:none;}
+        .bc-orbit-one {width:82%;height:45%;left:7%;top:26%;}
+        .bc-orbit-two {width:65%;height:65%;left:18%;top:10%;border-style:dashed;animation:bc-orbit-drift 28s linear infinite;}
+        .bc-float-chip {position:absolute;display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid rgba(255,255,255,.22);border-radius:15px;background:rgba(7,25,42,.76);box-shadow:0 16px 34px rgba(0,0,0,.2);backdrop-filter:blur(14px);animation:bc-float 5.5s ease-in-out infinite;}
+        .bc-float-chip strong,.bc-float-chip small {display:block;white-space:nowrap;}
+        .bc-float-chip strong {font-size:11px;color:#f0fdfa;letter-spacing:.01em;}
+        .bc-float-chip small {font-size:9px;color:#a7c8d5;margin-top:3px;}
+        .bc-chip-budget {top:15%;left:1%;}
+        .bc-chip-progress {right:0;bottom:13%;animation-delay:-2.4s;}
+        .bc-chip-dot {width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 0 5px rgba(52,211,153,.13);}
+        .bc-progress-ring {display:grid;place-items:center;width:29px;height:29px;border:1px solid #5eead4;border-radius:10px;color:#99f6e4;font-weight:800;}
+        @keyframes bc-float {0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+        @keyframes bc-cable-sway {0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
+        @keyframes bc-orbit-drift {to{transform:rotate(335deg)}}
+        #root .bc-project-card {transition:transform .3s cubic-bezier(.2,.75,.25,1),box-shadow .3s,border-color .3s;}
+        #root .bc-project-card:hover {transform:translateY(-5px) perspective(900px) rotateX(.5deg);box-shadow:0 22px 42px rgba(15,42,67,.12);border-color:rgba(13,148,136,.35);}
+        @media(max-width:1023px) {#root .bc-home-hero {gap:1rem;min-height:0;}.bc-construction-scene {height:290px;max-width:520px;}}
+        @media(max-width:640px) {
+          #root .bc-home-hero {padding:1.35rem;border-radius:1.35rem;}
+          #root .bc-home-hero .bc-construction-scene {height:245px;margin-top:-.25rem;}
+          #root .bc-home-hero .bc-float-chip {padding:8px 10px;gap:7px;border-radius:12px;}
+          #root .bc-home-hero .bc-chip-budget {left:0;top:12%;}
+          #root .bc-home-hero .bc-chip-progress {right:0;bottom:7%;}
+          #root .bc-home-hero .bc-float-chip strong {font-size:10px;}
+          #root .bc-home-hero .bc-float-chip small {font-size:8px;}
+          #root .bc-home-hero .bc-building-front {left:40%;width:37%;height:46%;}
+          #root .bc-home-hero .bc-building-back {left:18%;width:27%;}
+        }
+        @media(prefers-reduced-motion:reduce) {.bc-float-chip,.bc-crane-cable,.bc-orbit-two {animation:none!important;}#root .bc-project-card:hover {transform:none;}}
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
@@ -1735,7 +1785,7 @@
 
                     
                     {/* HERO BANNER */}
-                    <div className="relative rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-slate-900 text-white p-6 sm:p-10 overflow-hidden shadow-xl border border-navy-700">
+                    <div className="bc-home-hero relative grid grid-cols-1 lg:grid-cols-[1.05fr_.95fr] items-center gap-8 rounded-3xl text-white p-6 sm:p-9 lg:p-11 overflow-hidden shadow-2xl border border-white/15">
                         <div className="relative z-10 max-w-2xl space-y-4">
                             <span className="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-1 rounded-full">
                                 Smart Indian Construction Tech Platform
@@ -1773,9 +1823,20 @@
                             </div>
                         </div>
 
-                        {/* Background Graphic Accent */}
-                        <div className="absolute -right-10 -bottom-10 opacity-15 pointer-events-none hidden lg:block">
-                            <i data-lucide="building" className="w-96 h-96 text-white"></i>
+                        {/* Lightweight CSS 3D construction scene — no external model dependency */}
+                        <div className="bc-construction-scene relative mx-auto w-full max-w-xl" aria-label="Illustration of a modern construction site" role="img">
+                            <div className="bc-scene-glow"></div>
+                            <div className="bc-scene-grid"></div>
+                            <div className="bc-site-platform"></div>
+                            <div className="bc-building bc-building-back"><span></span><span></span><span></span><span></span></div>
+                            <div className="bc-building bc-building-front"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                            <div className="bc-crane-mast"></div>
+                            <div className="bc-crane-arm"></div>
+                            <div className="bc-crane-cable"></div>
+                            <div className="bc-scene-orbit bc-orbit-one"></div>
+                            <div className="bc-scene-orbit bc-orbit-two"></div>
+                            <div className="bc-float-chip bc-chip-budget"><span className="bc-chip-dot"></span><span><strong>Project ready</strong><small>Plan · Build · Track</small></span></div>
+                            <div className="bc-float-chip bc-chip-progress"><span className="bc-progress-ring">↗</span><span><strong>Built smarter</strong><small>One connected workspace</small></span></div>
                         </div>
                     </div>
 
