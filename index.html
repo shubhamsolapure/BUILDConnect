@@ -616,6 +616,23 @@
             const [procurementNeededBy, setProcurementNeededBy] = useState('');
             const [procurementNotes, setProcurementNotes] = useState('');
             const [procurementSubmitting, setProcurementSubmitting] = useState(false);
+            const [taskTitle, setTaskTitle] = useState('');
+            const [taskDueDate, setTaskDueDate] = useState('');
+            const [taskAssignee, setTaskAssignee] = useState('');
+            const [taskPriority, setTaskPriority] = useState('Medium');
+            const [taskStatus, setTaskStatus] = useState('Not started');
+            const [siteReportDate, setSiteReportDate] = useState(new Date().toISOString().slice(0, 10));
+            const [siteWorkCompleted, setSiteWorkCompleted] = useState('');
+            const [siteCrewCount, setSiteCrewCount] = useState('');
+            const [siteDelays, setSiteDelays] = useState('');
+            const [siteMaterials, setSiteMaterials] = useState('');
+            const [siteIssues, setSiteIssues] = useState('');
+            const [expenseTitle, setExpenseTitle] = useState('');
+            const [expenseAmount, setExpenseAmount] = useState('');
+            const [expenseCategory, setExpenseCategory] = useState('Materials');
+            const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+            const [expenseVendor, setExpenseVendor] = useState('');
+
             const [workerProjects, setWorkerProjects] = useState([]);
             const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
             const [workerProfileForm, setWorkerProfileForm] = useState({phone:'', trade:'Masonry', skills:'', exp:0, city:'', wage:0, teamSize:1, availability:'Immediate'});
@@ -998,6 +1015,67 @@
                 } catch (error) {
                     setWorkspaceError(error.message || 'Could not save procurement request.');
                 } finally { setProcurementSubmitting(false); }
+            };
+
+            const persistWorkspaceOperation = async (recordType, title, payload) => {
+                if (!selectedOrganizationId) {
+                    setWorkspaceError('Choose a workspace before saving this record.');
+                    return false;
+                }
+                setWorkspaceError(''); setWorkspaceNotice('');
+                try {
+                    const response = await fetch(`/api/organizations/${selectedOrganizationId}/records`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({record_type: recordType, title: title.trim(), payload})
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save this record.');
+                    setWorkspaceNotice('Saved successfully. This record is stored in the selected workspace.');
+                    await loadWorkspaceRecords(selectedOrganizationId);
+                    return true;
+                } catch (error) {
+                    setWorkspaceError(error.message || 'Could not save this record.');
+                    return false;
+                }
+            };
+
+            const createWorkspaceTask = async (event) => {
+                event.preventDefault();
+                if (!taskTitle.trim()) return;
+                const saved = await persistWorkspaceOperation('task', taskTitle, {
+                    due_date: taskDueDate, assignee: taskAssignee.trim(),
+                    priority: taskPriority, status: taskStatus, progress: taskStatus === 'Completed' ? 100 : 0
+                });
+                if (saved) { setTaskTitle(''); setTaskDueDate(''); setTaskAssignee(''); setTaskPriority('Medium'); setTaskStatus('Not started'); }
+            };
+
+            const createWorkspaceSiteReport = async (event) => {
+                event.preventDefault();
+                if (!siteWorkCompleted.trim()) {
+                    setWorkspaceError('Enter the work completed for this site report.');
+                    return;
+                }
+                const saved = await persistWorkspaceOperation('site_log', 'Site report · ' + siteReportDate, {
+                    report_date: siteReportDate, work_completed: siteWorkCompleted.trim(),
+                    crew_count: siteCrewCount === '' ? null : Number(siteCrewCount),
+                    delays: siteDelays.trim(), materials_used: siteMaterials.trim(), issues: siteIssues.trim()
+                });
+                if (saved) { setSiteWorkCompleted(''); setSiteCrewCount(''); setSiteDelays(''); setSiteMaterials(''); setSiteIssues(''); }
+            };
+
+            const createWorkspaceExpense = async (event) => {
+                event.preventDefault();
+                const amount = Number(expenseAmount);
+                if (!expenseTitle.trim() || !Number.isFinite(amount) || amount <= 0) {
+                    setWorkspaceError('Enter an expense description and a valid amount greater than zero.');
+                    return;
+                }
+                const saved = await persistWorkspaceOperation('expense', expenseTitle, {
+                    amount, currency: 'INR', category: expenseCategory, expense_date: expenseDate,
+                    vendor: expenseVendor.trim()
+                });
+                if (saved) { setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Materials'); setExpenseVendor(''); }
             };
 
             const createWorkspaceProject = async (event) => {
@@ -1493,7 +1571,8 @@
                                 {[
                                     {id:'projects', label:'Projects'},
                                     {id:'members', label:'Members'},
-                                    {id:'materials', label:'Materials'}
+                                    {id:'materials', label:'Materials'},
+                                    {id:'operations', label:'Tasks & Site Operations'}
                                 ].map(tab => <button key={tab.id} type="button" role="tab" aria-selected={workspaceTab === tab.id} onClick={() => setWorkspaceTab(tab.id)} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${workspaceTab === tab.id ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{tab.label}</button>)}
                             </div>
 
@@ -1574,6 +1653,91 @@
                                 <div className="grid gap-3 md:grid-cols-2">{workspaceRecords.filter(record => record.record_type === 'procurement').map(record => <article key={record.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700"><div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">{record.payload?.status || 'Draft'}</span></div><p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Quantity: {record.payload?.quantity} {record.payload?.unit}</p>{record.payload?.needed_by && <p className="mt-1 text-sm text-slate-500">Needed by: {record.payload.needed_by}</p>}{record.payload?.notes && <p className="mt-2 text-sm text-slate-500">{record.payload.notes}</p>}</article>)}
                                     {workspaceRecords.filter(record => record.record_type === 'procurement').length === 0 && <p className="rounded-lg border border-dashed p-5 text-sm text-slate-500 md:col-span-2">No material requests yet.</p>}
                                 </div>
+                            {workspaceTab === 'operations' && <div className="space-y-5 pt-1">
+                                <div>
+                                    <h3 className="font-semibold">Project operations</h3>
+                                    <p className="mt-1 text-sm text-slate-500">Create persistent tasks, record daily site activity, and track real expenses for this workspace. Values are entered by your team and are not independently verified.</p>
+                                </div>
+                                {!selectedOrganizationId && <p className="rounded-lg border border-dashed p-4 text-sm text-slate-500">Select or create a workspace to start tracking operations.</p>}
+                                {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <>
+                                    <form onSubmit={createWorkspaceTask} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2">
+                                        <h4 className="font-semibold sm:col-span-2">Add task or milestone</h4>
+                                        <label className="block text-sm sm:col-span-2">Task title
+                                            <input required maxLength="200" value={taskTitle} onChange={e => setTaskTitle(e.target.value)} placeholder="e.g. Complete foundation shuttering" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Due date
+                                            <input type="date" value={taskDueDate} onChange={e => setTaskDueDate(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Assigned to (optional)
+                                            <input maxLength="120" value={taskAssignee} onChange={e => setTaskAssignee(e.target.value)} placeholder="Team member name or account ID" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Priority
+                                            <select value={taskPriority} onChange={e => setTaskPriority(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select>
+                                        </label>
+                                        <label className="block text-sm">Status
+                                            <select value={taskStatus} onChange={e => setTaskStatus(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800"><option>Not started</option><option>In progress</option><option>Blocked</option><option>Completed</option></select>
+                                        </label>
+                                        <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">Save task</button>
+                                    </form>
+                                    <form onSubmit={createWorkspaceSiteReport} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2">
+                                        <h4 className="font-semibold sm:col-span-2">Daily site report</h4>
+                                        <label className="block text-sm">Report date
+                                            <input required type="date" value={siteReportDate} onChange={e => setSiteReportDate(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Crew count
+                                            <input type="number" min="0" max="10000" step="1" value={siteCrewCount} onChange={e => setSiteCrewCount(e.target.value)} placeholder="Workers present" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm sm:col-span-2">Work completed
+                                            <textarea required maxLength="3000" rows="2" value={siteWorkCompleted} onChange={e => setSiteWorkCompleted(e.target.value)} placeholder="Work completed today" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Delays / blockers
+                                            <textarea maxLength="1500" rows="2" value={siteDelays} onChange={e => setSiteDelays(e.target.value)} placeholder="Weather, access, approvals…" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Materials used
+                                            <textarea maxLength="1500" rows="2" value={siteMaterials} onChange={e => setSiteMaterials(e.target.value)} placeholder="Material and quantity used" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm sm:col-span-2">Issues / safety notes
+                                            <textarea maxLength="1500" rows="2" value={siteIssues} onChange={e => setSiteIssues(e.target.value)} placeholder="Issues requiring follow-up" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">Save daily report</button>
+                                    </form>
+                                    <form onSubmit={createWorkspaceExpense} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2">
+                                        <h4 className="font-semibold sm:col-span-2">Record expense</h4>
+                                        <label className="block text-sm sm:col-span-2">Description
+                                            <input required maxLength="200" value={expenseTitle} onChange={e => setExpenseTitle(e.target.value)} placeholder="e.g. Steel delivery invoice 104" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Amount (₹ INR)
+                                            <input required type="number" min="0.01" step="0.01" value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="0.00" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Category
+                                            <select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800"><option>Materials</option><option>Labour</option><option>Equipment</option><option>Transport</option><option>Permits</option><option>Other</option></select>
+                                        </label>
+                                        <label className="block text-sm">Expense date
+                                            <input required type="date" value={expenseDate} onChange={e => setExpenseDate(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Vendor / paid to (optional)
+                                            <input maxLength="200" value={expenseVendor} onChange={e => setExpenseVendor(e.target.value)} placeholder="Supplier or recipient" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">Save expense</button>
+                                    </form>
+                                </>}
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800"><p className="text-xs text-slate-500">Open tasks</p><p className="mt-1 text-2xl font-bold">{workspaceRecords.filter(record => record.record_type === 'task' && record.payload?.status !== 'Completed').length}</p></div>
+                                    <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800"><p className="text-xs text-slate-500">Daily reports</p><p className="mt-1 text-2xl font-bold">{workspaceRecords.filter(record => record.record_type === 'site_log').length}</p></div>
+                                    <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800"><p className="text-xs text-slate-500">Recorded expenses</p><p className="mt-1 text-xl font-bold">{workspaceRecords.filter(record => record.record_type === 'expense').reduce((sum, record) => sum + (Number(record.payload?.amount) || 0), 0).toLocaleString('en-IN', {style:'currency', currency:'INR', maximumFractionDigits:2})}</p><p className="mt-1 text-xs text-slate-500">Recorded totals only; no budget cap is set here.</p></div>
+                                </div>
+                                <div className="grid gap-4 lg:grid-cols-2">
+                                    <section className="rounded-xl border p-4 dark:border-slate-700"><h4 className="font-semibold">Task tracker</h4>
+                                        {workspaceRecords.filter(record => record.record_type === 'task' || record.record_type === 'milestone').length ? <div className="mt-3 space-y-2">{workspaceRecords.filter(record => record.record_type === 'task' || record.record_type === 'milestone').map(record => <article key={record.id} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><div className="flex flex-wrap items-start justify-between gap-2"><p className="font-medium">{record.title}</p><span className="rounded-full bg-white px-2 py-1 text-xs dark:bg-slate-700">{record.payload?.status || 'Not started'}</span></div><p className="mt-1 text-xs text-slate-500">{record.payload?.priority || 'Milestone'}{record.payload?.due_date ? ' · Due ' + record.payload.due_date : ''}{record.payload?.assignee ? ' · Assigned: ' + record.payload.assignee : ''}</p>{record.payload?.due_date && record.payload?.status !== 'Completed' && record.payload.due_date < new Date().toISOString().slice(0,10) && <p className="mt-1 text-xs font-semibold text-red-600">Overdue</p>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No tasks yet.</p>}
+                                    </section>
+                                    <section className="rounded-xl border p-4 dark:border-slate-700"><h4 className="font-semibold">Daily site reports</h4>
+                                        {workspaceRecords.filter(record => record.record_type === 'site_log').length ? <div className="mt-3 space-y-2">{workspaceRecords.filter(record => record.record_type === 'site_log').map(record => <article key={record.id} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p className="font-medium">{record.payload?.report_date || record.title}</p><p className="mt-1 whitespace-pre-wrap text-sm">{record.payload?.work_completed}</p><p className="mt-1 text-xs text-slate-500">{record.payload?.crew_count !== null && record.payload?.crew_count !== undefined ? 'Crew: ' + record.payload.crew_count + ' · ' : ''}{record.payload?.materials_used ? 'Materials: ' + record.payload.materials_used + ' · ' : ''}{record.payload?.delays ? 'Delay: ' + record.payload.delays : ''}</p>{record.payload?.issues && <p className="mt-1 text-xs text-amber-700">Follow-up: {record.payload.issues}</p>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No daily reports yet.</p>}
+                                    </section>
+                                    <section className="rounded-xl border p-4 dark:border-slate-700 lg:col-span-2"><h4 className="font-semibold">Expense history</h4>
+                                        {workspaceRecords.filter(record => record.record_type === 'expense').length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-xs text-slate-500"><th className="p-2">Date</th><th className="p-2">Description</th><th className="p-2">Category</th><th className="p-2">Vendor</th><th className="p-2 text-right">Amount</th></tr></thead><tbody>{workspaceRecords.filter(record => record.record_type === 'expense').map(record => <tr key={record.id} className="border-b last:border-0 dark:border-slate-700"><td className="p-2 whitespace-nowrap">{record.payload?.expense_date || '—'}</td><td className="p-2">{record.title}</td><td className="p-2">{record.payload?.category || 'Other'}</td><td className="p-2">{record.payload?.vendor || '—'}</td><td className="p-2 text-right whitespace-nowrap">{(Number(record.payload?.amount) || 0).toLocaleString('en-IN', {style:'currency', currency:'INR'})}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm text-slate-500">No expenses recorded yet.</p>}
+                                    </section>
+                                </div>
+                            </div>}
                             </div>}
                         </div>}
                     </section>
