@@ -992,9 +992,7 @@ def create_worker_profile():
         return jsonify(error='Name, valid Indian mobile number, trade, city, and availability are required.'), 400
     if exp < 0 or exp > 70 or wage < 0 or wage > 10000000 or team_size < 1 or team_size > 10000:
         return jsonify(error='Enter valid experience, wage, and team size values.'), 400
-    if channel not in {'sms', 'whatsapp'}:
-        return jsonify(error='Notification channel must be SMS or WhatsApp.'), 400
-    # Consent must be an actual JSON boolean. Values such as the string "false"
+        # Consent must be an actual JSON boolean. Values such as the string "false"
     # must never be treated as an affirmative opt-in.
     notify_consent = data.get('notifyConsent', False) is True
     stamp = now()
