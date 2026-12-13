@@ -839,6 +839,8 @@ def list_worker_profiles():
                 continue
         else:
             item['distance_km'] = None
+            if use_nearby:
+                continue
         items.append(item)
     for account in accounts:
         if account['id'] in seen_users:
