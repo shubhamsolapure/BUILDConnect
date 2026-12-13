@@ -666,6 +666,27 @@ class SecurityRegressionTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 400, response.get_json())
 
+    def test_project_task_status_can_be_updated_and_persists(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        created = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "task", "title": "Pour concrete",
+                  "payload": {"status": "Not started", "priority": "High", "progress": 0}},
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        record_id = created.get_json()["id"]
+        updated = self.client.put(
+            f"/api/organizations/{organization_id}/records/{record_id}",
+            json={"title": "Pour concrete",
+                  "payload": {"status": "Completed", "priority": "High", "progress": 100}},
+        )
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        listed = self.client.get(f"/api/organizations/{organization_id}/records")
+        record = next(item for item in listed.get_json()["items"] if item["id"] == record_id)
+        self.assertEqual(record["payload"]["status"], "Completed")
+        self.assertEqual(record["payload"]["progress"], 100)
+
     def test_worker_cannot_create_project_operations_records(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
