@@ -410,6 +410,60 @@
           #root .bc-metric-card { transition:none!important; }
         }
 
+    
+        /* Mobile usability fixes: prevent clipped layouts and make controls touch-friendly */
+        html, body { width:100%; max-width:100%; overflow-x:clip; }
+        #root { width:100%; min-width:0; overflow-x:clip; }
+        #root * { min-width:0; }
+        #root main, #root main > *, #root section, #root article { max-width:100%; }
+        #root .bc-topbar-inner { width:100%; max-width:100%; padding-left:12px; padding-right:12px; }
+        #root .bc-topbar-inner > * { min-width:0; }
+        #root .bc-topbar-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+        #root .bc-global-search { flex-basis:100%; width:100%; }
+        #root .bc-global-search input { width:100%; min-width:0; }
+        #root nav.sticky { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch; }
+        #root .bc-main-nav-inner { width:max-content; min-width:100%; flex-wrap:nowrap; }
+        #root .bc-main-nav-inner button { flex-shrink:0; white-space:nowrap; }
+        #root main { min-width:0; }
+        #root .grid > *, #root [class*="grid-cols-"] > * { min-width:0; }
+        #root input, #root select, #root textarea { width:100%; min-width:0; box-sizing:border-box; }
+        #root button, #root a { overflow-wrap:anywhere; }
+        #root .overflow-x-auto { max-width:100%; -webkit-overflow-scrolling:touch; }
+        #root table { width:max-content; max-width:none; }
+        #root .bc-construction-hero { background-position:center center; }
+        @media (max-width:768px) {
+          #root .bc-topbar-inner { gap:10px; align-items:stretch; }
+          #root .bc-topbar-inner > .bc-global-search { order:3; flex:1 0 100%; }
+          #root .bc-topbar-controls { width:100%; justify-content:flex-start; }
+          #root .bc-topbar-controls button { min-height:44px; }
+          #root nav.sticky { top:0; z-index:40; }
+          #root main { padding-left:12px!important; padding-right:12px!important; }
+          #root main > section, #root main > div { margin-left:0!important; margin-right:0!important; }
+          #root .bc-construction-hero { min-height:350px; padding:20px!important; }
+          #root .bc-hero-copy { max-width:100%; }
+          #root .bc-hero-copy h1 { font-size:clamp(1.8rem,7vw,2.45rem); }
+          #root .bc-hero-copy > div { display:flex; flex-wrap:wrap; gap:8px; }
+          #root .bc-hero-copy button { min-height:44px; }
+          #root .bc-dashboard-overview { padding:12px!important; }
+          #root .bc-dashboard-overview .bc-metric-card { min-width:0; padding:10px!important; }
+          #root .bc-metric-card { overflow-wrap:anywhere; }
+          #root form { width:100%; max-width:100%; }
+          #root footer { overflow-wrap:anywhere; }
+        }
+        @media (max-width:420px) {
+          #root .bc-construction-hero { min-height:370px; padding:16px!important; }
+          #root .bc-hero-art { opacity:.15; right:-165px; }
+          #root .bc-hero-copy h1 { font-size:1.8rem; }
+          #root .bc-hero-copy p { font-size:14px; }
+          #root .bc-hero-copy button { width:auto; max-width:100%; }
+          #root .bc-dashboard-overview .grid { gap:8px!important; }
+          #root .bc-dashboard-overview .bc-metric-card { padding:8px!important; }
+          #root .text-3xl { font-size:1.55rem; }
+        }
+        @media (prefers-reduced-motion:reduce) {
+          #root .bc-hero-copy { animation:none!important; }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
