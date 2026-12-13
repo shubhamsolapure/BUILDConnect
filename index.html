@@ -609,6 +609,7 @@
             const [newProjectTrade, setNewProjectTrade] = useState('Any trade');
             const [newProjectDescription, setNewProjectDescription] = useState('');
             const [newProjectPay, setNewProjectPay] = useState('');
+            const [newProjectBudget, setNewProjectBudget] = useState('');
             const [newProjectProfessionalIds, setNewProjectProfessionalIds] = useState('');
             const [procurementMaterial, setProcurementMaterial] = useState('');
             const [procurementQuantity, setProcurementQuantity] = useState('');
@@ -632,6 +633,7 @@
             const [expenseCategory, setExpenseCategory] = useState('Materials');
             const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
             const [expenseVendor, setExpenseVendor] = useState('');
+            const [expenseProjectId, setExpenseProjectId] = useState('');
 
             const [workerProjects, setWorkerProjects] = useState([]);
             const [workerOwnProfile, setWorkerOwnProfile] = useState(null);
@@ -1073,9 +1075,9 @@
                 }
                 const saved = await persistWorkspaceOperation('expense', expenseTitle, {
                     amount, currency: 'INR', category: expenseCategory, expense_date: expenseDate,
-                    vendor: expenseVendor.trim()
+                    vendor: expenseVendor.trim(), project_record_id: expenseProjectId ? Number(expenseProjectId) : null
                 });
-                if (saved) { setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Materials'); setExpenseVendor(''); }
+                if (saved) { setExpenseTitle(''); setExpenseAmount(''); setExpenseCategory('Materials'); setExpenseVendor(''); setExpenseProjectId(''); }
             };
 
             const createWorkspaceProject = async (event) => {
@@ -1096,6 +1098,7 @@
                             payload: {location: newProjectLocation, status: newProjectStatus,
                                 open_for_workers: newProjectOpenForWorkers, worker_trade: newProjectTrade,
                                 work_description: newProjectDescription, worker_pay: newProjectPay,
+                                budget_estimate: newProjectBudget === '' ? null : Number(newProjectBudget),
                                 professional_user_ids: newProjectProfessionalIds.split(',').map(value => Number(value.trim())).filter(value => Number.isInteger(value) && value > 0)}
                         })
                     });
@@ -1114,7 +1117,7 @@
                     setNewProjectLocation('');
                     setNewProjectStatus('Planning');
                     setNewProjectOpenForWorkers(false); setNewProjectTrade('Any trade');
-                    setNewProjectDescription(''); setNewProjectPay(''); setNewProjectProfessionalIds('');
+                    setNewProjectDescription(''); setNewProjectPay(''); setNewProjectBudget(''); setNewProjectProfessionalIds('');
                     setWorkspaceNotice(failedAssignments.length ? 'Project saved. ' + (assigneeIds.length - failedAssignments.length) + ' assignment invitation(s) sent; ' + failedAssignments.length + ' could not be assigned. ' + failedAssignments.map(item => item.error).join(' ') : 'Project saved to the selected organization.' + (assigneeIds.length ? ' Assignment invitations and in-app notifications were created.' : ''));
                     await loadWorkspaceApplications(selectedOrganizationId);
                     await loadWorkspaceRecords(selectedOrganizationId);
@@ -1591,6 +1594,9 @@
                                     <label className="block text-sm">Worker trade needed
                                         <select value={newProjectTrade} onChange={e => setNewProjectTrade(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"><option>Any trade</option><option>Masonry</option><option>Carpentry</option><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Bar Bending</option><option>General labour</option></select>
                                     </label>
+                                    <label className="block text-sm">Estimated project budget (₹ INR, optional)
+                                        <input type="number" min="0.01" step="0.01" value={newProjectBudget} onChange={e => setNewProjectBudget(e.target.value)} placeholder="e.g. 850000" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
+                                    </label>
                                     <label className="block text-sm">Pay / wage (optional)
                                         <input maxLength="100" value={newProjectPay} onChange={e => setNewProjectPay(e.target.value)} placeholder="e.g. ₹850 per day" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950" />
                                     </label>
@@ -1611,6 +1617,7 @@
                                             <div className="flex items-start justify-between gap-3"><h4 className="font-semibold">{record.title}</h4><span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">{record.payload?.status || 'Planning'}</span></div>
                                             {record.payload?.location && <p className="mt-2 text-sm text-slate-500">{record.payload.location}</p>}
                                             {record.payload?.trade && <p className="mt-1 text-sm text-slate-500">Trade: {record.payload.trade}</p>}
+                                            {record.payload?.budget_estimate && <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800"><div className="flex justify-between gap-3"><span className="text-slate-500">Estimated budget</span><strong>{Number(record.payload.budget_estimate).toLocaleString('en-IN', {style:'currency', currency:'INR', maximumFractionDigits:0})}</strong></div><div className="mt-1 flex justify-between gap-3"><span className="text-slate-500">Linked recorded expenses</span><strong>{workspaceRecords.filter(item => item.record_type === 'expense' && Number(item.payload?.project_record_id) === Number(record.id)).reduce((sum, item) => sum + (Number(item.payload?.amount) || 0), 0).toLocaleString('en-IN', {style:'currency', currency:'INR', maximumFractionDigits:0})}</strong></div></div>}
                                             <p className="mt-2 text-xs text-slate-400">Updated {record.updated_at ? new Date(record.updated_at).toLocaleDateString() : (record.created_at ? new Date(record.created_at).toLocaleDateString() : '')}</p>
                                             {['org_owner','org_admin','editor'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <div className="mt-3 flex gap-2"><button type="button" onClick={() => editWorkspaceRecord(record)} className="rounded-lg border px-3 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>{['org_owner','org_admin'].includes(organizations.find(item => String(item.id) === String(selectedOrganizationId))?.membership_role) && <button type="button" onClick={() => deleteWorkspaceRecord(record)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Delete</button>}</div>}
                                         </article>)}</div>}
@@ -1717,6 +1724,9 @@
                                         </label>
                                         <label className="block text-sm">Vendor / paid to (optional)
                                             <input maxLength="200" value={expenseVendor} onChange={e => setExpenseVendor(e.target.value)} placeholder="Supplier or recipient" className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800" />
+                                        </label>
+                                        <label className="block text-sm">Link to project (optional)
+                                            <select value={expenseProjectId} onChange={e => setExpenseProjectId(e.target.value)} className="mt-1 w-full rounded-lg border p-3 dark:bg-slate-800"><option value="">Workspace-level expense</option>{workspaceRecords.filter(record => record.record_type === 'project').map(record => <option key={record.id} value={String(record.id)}>{record.title}</option>)}</select>
                                         </label>
                                         <button type="submit" disabled={!selectedOrganizationId} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">Save expense</button>
                                     </form>
