@@ -230,6 +230,91 @@
           }
         }
 
+
+        /* BUILDConnect 3D construction + mobile-first polish */
+        .bc-topbar-inner { min-height:4rem; }
+        .bc-global-search { min-width:0; }
+        .bc-main-nav-inner { width:max-content; min-width:100%; }
+        #root nav.sticky { scrollbar-width:thin; scrollbar-color:#94a3b8 transparent; }
+        .bc-construction-hero {
+          position:relative; isolation:isolate; min-height:330px; overflow:hidden;
+          border:1px solid rgba(255,255,255,.2);
+          background:
+            radial-gradient(ellipse at 78% 18%,rgba(45,212,191,.28),transparent 28%),
+            radial-gradient(ellipse at 5% 100%,rgba(96,165,250,.2),transparent 36%),
+            linear-gradient(118deg,#071629 0%,#123b56 55%,#0f766e 125%);
+          box-shadow:0 28px 60px rgba(15,42,67,.22),inset 0 1px 0 rgba(255,255,255,.15);
+          transform-style:preserve-3d;
+        }
+        .bc-construction-hero:before {
+          content:""; position:absolute; inset:0; z-index:-1; opacity:.18; pointer-events:none;
+          background-image:linear-gradient(rgba(255,255,255,.16) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.16) 1px,transparent 1px);
+          background-size:34px 34px; mask-image:linear-gradient(110deg,transparent 5%,#000 100%);
+        }
+        .bc-construction-hero:after {
+          content:""; position:absolute; z-index:-1; width:24rem; height:24rem; right:4%; top:8%;
+          border:1px solid rgba(153,246,228,.22); border-radius:50%;
+          box-shadow:0 0 0 26px rgba(255,255,255,.035),0 0 0 56px rgba(255,255,255,.025),0 0 0 86px rgba(255,255,255,.02);
+        }
+        .bc-hero-copy { position:relative; z-index:3; max-width:56%; }
+        .bc-hero-art { position:absolute; z-index:1; right:2%; bottom:0; width:43%; height:94%; min-width:290px; pointer-events:none; perspective:1000px; }
+        .bc-building {
+          position:absolute; bottom:42px; border:1px solid rgba(255,255,255,.55);
+          background:linear-gradient(115deg,rgba(226,252,255,.92),rgba(125,211,252,.52) 45%,rgba(15,118,110,.7));
+          box-shadow:16px 18px 28px rgba(0,0,0,.24),inset 8px 0 16px rgba(255,255,255,.35);
+          transform:rotateY(-18deg) skewY(-1deg); transform-style:preserve-3d;
+        }
+        .bc-building:before { content:""; position:absolute; top:0; right:-18px; width:18px; height:100%; transform:skewY(36deg); transform-origin:left top; background:linear-gradient(90deg,#164e63,#0f766e); border-right:1px solid rgba(255,255,255,.2); }
+        .bc-building:after { content:""; position:absolute; left:0; right:0; top:-13px; height:13px; transform:skewX(-48deg); transform-origin:left bottom; background:linear-gradient(90deg,#dbeafe,#67e8f9); }
+        .bc-building-back { right:28%; width:25%; height:54%; opacity:.75; }
+        .bc-building-main { right:8%; width:31%; height:76%; background:linear-gradient(110deg,#ecfeff,#a5f3fc 44%,#0f766e); }
+        .bc-building-low { right:43%; width:22%; height:34%; opacity:.75; }
+        .bc-building-windows {
+          position:absolute; inset:12px 8px 8px;
+          background:repeating-linear-gradient(90deg,transparent 0 13px,rgba(15,42,67,.72) 13px 16px),repeating-linear-gradient(0deg,transparent 0 17px,rgba(15,42,67,.72) 17px 20px);
+          border:1px solid rgba(255,255,255,.45);
+        }
+        .bc-crane { position:absolute; right:13%; top:3%; width:2px; height:50%; background:#fbbf24; filter:drop-shadow(0 2px 4px rgba(0,0,0,.2)); }
+        .bc-crane:before { content:""; position:absolute; top:0; right:-92px; width:185px; height:3px; background:#fbbf24; transform:rotate(-3deg); transform-origin:right center; }
+        .bc-crane:after { content:""; position:absolute; top:0; right:-2px; width:70px; height:2px; background:#fbbf24; transform:rotate(90deg); transform-origin:right center; }
+        .bc-hero-ground { position:absolute; left:0; right:-5%; bottom:0; height:44px; background:linear-gradient(180deg,rgba(45,212,191,.3),rgba(7,22,41,.95)); border-top:1px solid rgba(255,255,255,.22); transform:skewY(-2deg); }
+        .bc-hero-chip { position:absolute; right:4%; bottom:56px; padding:8px 12px; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(7,22,41,.72); color:#ccfbf1; font-size:10px; letter-spacing:.12em; text-transform:uppercase; box-shadow:0 10px 28px rgba(0,0,0,.18); backdrop-filter:blur(10px); }
+        .bc-admin-tools { border:1px solid #cbd5e1; border-radius:16px; background:rgba(248,250,252,.85); }
+        .bc-admin-tools > summary { cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; font-weight:700; color:#17324b; }
+        .bc-admin-tools > summary::-webkit-details-marker { display:none; }
+        .bc-admin-tools > summary:after { content:"+"; display:grid; place-items:center; flex:none; width:28px; height:28px; border-radius:9px; background:#d1fae5; color:#065f46; font-size:20px; }
+        .bc-admin-tools[open] > summary:after { content:"−"; }
+        .bc-admin-tools[open] > div { padding-bottom:8px; }
+        @media (max-width:768px) {
+          .bc-topbar-inner { height:auto!important; min-height:0; flex-wrap:wrap; align-items:center; padding-top:.7rem; padding-bottom:.7rem; gap:.65rem; }
+          .bc-topbar-inner > .bc-global-search { order:3; flex:1 0 100%; max-width:none; }
+          .bc-topbar-inner > .bc-topbar-controls { gap:.45rem; }
+          .bc-topbar-inner > .bc-topbar-controls button { min-height:38px; }
+          .bc-main-nav-inner { padding-left:.75rem!important; padding-right:.75rem!important; gap:.25rem!important; }
+          #root nav.sticky { position:sticky; top:0; }
+          .bc-construction-hero { min-height:350px; }
+          .bc-hero-copy { max-width:100%; }
+          .bc-hero-art { right:-130px; width:70%; min-width:280px; height:78%; opacity:.24; }
+          .bc-construction-hero:after { right:-9rem; top:5%; }
+          .bc-hero-chip { display:none; }
+          .bc-admin-tools { margin-left:.75rem!important; margin-right:.75rem!important; width:auto!important; }
+          .bc-admin-tools > summary { font-size:13px; padding:12px; }
+          #root main { padding-left:.75rem; padding-right:.75rem; }
+          #root .bc-dashboard-overview { padding:1rem; }
+          #root .bc-dashboard-overview .bc-metric-card { padding:.75rem; }
+        }
+        @media (max-width:420px) {
+          .bc-construction-hero { min-height:390px; }
+          .bc-construction-hero .bc-hero-copy h1 { font-size:1.85rem; }
+          .bc-construction-hero .bc-hero-copy p { max-width:30ch; }
+          .bc-construction-hero .bc-hero-copy > div { gap:.5rem; }
+          .bc-construction-hero .bc-hero-copy button { padding:.65rem .75rem; font-size:12px; }
+          .bc-admin-tools > summary { align-items:flex-start; }
+        }
+        @media (prefers-reduced-motion:reduce) {
+          .bc-building, .bc-hero-art, .bc-construction-hero:after { animation:none!important; transition:none!important; }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
@@ -1194,16 +1279,21 @@
                         </div>
                     )}
 
-                    {authUser.role === 'Admin' && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>}
-                    {authUser.role === 'Admin' && <AdminTrustPanel showToast={showToast} />}
-                    {authUser.role === 'Admin' && <AdminSiteIssuesPanel showToast={showToast} />}
-                    {authUser.role === 'Admin' && <AdminRequestsPanel />}
+                    {authUser.role === 'Admin' && <details className="bc-admin-tools mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+                        <summary><span>Admin tools · approvals, verification, moderation and enquiries{pendingUsers.length ? ` · ${pendingUsers.length} pending` : ''}</span></summary>
+                        <div>
+                            <section className="mx-auto mt-2 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><h2 className="text-lg font-bold">Admin · Pending account approvals</h2><p className="mb-3 text-sm text-slate-500">Approve an account before it can access protected features.</p>{approvalError && <p role="alert" className="mb-3 text-sm text-red-600">{approvalError}</p>}{approvalNotice && <p role="status" className="mb-3 text-sm text-emerald-700">{approvalNotice}</p>}{pendingUsers.length === 0 ? <p className="text-sm text-slate-500">No pending accounts.</p> : pendingUsers.map(user => <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-semibold">{user.name} · {user.role}</p><p className="text-sm text-slate-500">{user.email}</p></div><button onClick={() => approveAccount(user.id)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Approve</button></div>)}</div></section>
+                            <AdminTrustPanel showToast={showToast} />
+                            <AdminSiteIssuesPanel showToast={showToast} />
+                            <AdminRequestsPanel />
+                        </div>
+                    </details>
                     {['Engineer','Supplier'].includes(authUser.role) && <section className="mx-auto mt-5 w-full max-w-7xl px-4 sm:px-6 lg:px-8"><div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm dark:bg-slate-900"><div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">My project assignments</h2><p className="text-sm text-slate-500">Invitations from homeowners and contractors appear here.</p></div><button onClick={() => fetch('/api/my/assignments').then(r => r.json()).then(d => setWorkerAssignments(Array.isArray(d.items) ? d.items : []))} className="rounded-lg border px-3 py-2 text-sm">Refresh</button></div>{workerAssignments.length === 0 ? <p className="mt-3 text-sm text-slate-500">No project invitations yet.</p> : <div className="mt-3 divide-y dark:divide-slate-700">{workerAssignments.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{item.project_title}</p><p className="text-xs text-slate-500">{item.workspace_name} · Invited by {item.assigned_by_name} · {item.status}</p>{item.message && <p className="mt-1 text-sm">{item.message}</p>}</div>{item.status === 'pending' && <div className="flex gap-2"><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'accepted'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not accept assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'accepted'} : x)); showToast('Project assignment accepted.'); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">Accept</button><button onClick={async () => { const r = await fetch('/api/my/assignments/' + item.id, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'declined'})}); const d = await r.json(); if (!r.ok) { showToast(d.error || 'Could not decline assignment.'); return; } setWorkerAssignments(items => items.map(x => x.id === item.id ? {...x,status:'declined'} : x)); showToast('Project assignment declined.'); }} className="rounded-lg border px-3 py-2 text-sm">Decline</button></div>}</div>)}</div>}</div></section>}
 
 
                     {/* TOP NAVBAR */}
                     <header className="sticky top-0 z-40 bg-navy-900 text-white border-b border-navy-800 shadow-md">
-                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+                        <div className="bc-topbar-inner max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
                             
                             {/* Logo */}
                             <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('home')}>
@@ -1217,7 +1307,7 @@
                             </div>
 
                             {/* Global Search Bar */}
-                            <div className="flex flex-1 min-w-0 max-w-md relative">
+                            <div className="bc-global-search flex flex-1 min-w-0 max-w-md relative">
                                 <input 
                                     type="text" 
                                     placeholder="Search workers, engineers, materials, listings..."
@@ -1239,7 +1329,7 @@
                             </div>
 
                             {/* Controls: Role Switcher, Project Switcher, Theme & Tools */}
-                            <div className="flex items-center gap-3">
+                            <div className="bc-topbar-controls flex items-center gap-3">
                                 
                                 {/* Active Project Switcher */}
                                 <div className="hidden lg:flex items-center bg-navy-800 rounded-lg px-2 py-1 border border-navy-700 text-xs">
@@ -1427,7 +1517,7 @@
 
                     {/* MAIN SUB-NAVIGATION BAR */}
                     <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none sticky top-16 z-30 shadow-sm">
-                        <div className="max-w-7xl mx-auto px-4 flex items-center space-x-1 sm:space-x-2 py-2">
+                        <div className="bc-main-nav-inner max-w-7xl mx-auto px-4 flex items-center space-x-1 sm:space-x-2 py-2">
                             {[
                                 { id: 'home', label: 'Dashboard', icon: 'layout-dashboard', roles: ['homeowner','contractor','engineer','supplier','admin'] },
                                 { id: 'calculator', label: 'Budget Calculator', icon: 'calculator', roles: ['homeowner','contractor','engineer','admin'] },
@@ -1732,8 +1822,8 @@
 
                     
                     {/* HERO BANNER */}
-                    <div className="relative rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-slate-900 text-white p-6 sm:p-10 overflow-hidden shadow-xl border border-navy-700">
-                        <div className="relative z-10 max-w-2xl space-y-4">
+                    <div className="bc-construction-hero relative rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-slate-900 text-white p-6 sm:p-10 overflow-hidden shadow-xl border border-navy-700">
+                        <div className="bc-hero-copy relative z-10 max-w-2xl space-y-4">
                             <span className="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-1 rounded-full">
                                 Smart Indian Construction Tech Platform
                             </span>
@@ -1768,6 +1858,15 @@
                                     <span>Detect Site Waste</span>
                                 </button>
                             </div>
+                        </div>
+
+                        <div className="bc-hero-art" aria-hidden="true">
+                            <div className="bc-crane"></div>
+                            <div className="bc-building bc-building-low"><span className="bc-building-windows"></span></div>
+                            <div className="bc-building bc-building-back"><span className="bc-building-windows"></span></div>
+                            <div className="bc-building bc-building-main"><span className="bc-building-windows"></span></div>
+                            <div className="bc-hero-ground"></div>
+                            <div className="bc-hero-chip">Plan · Build · Connect</div>
                         </div>
 
                         {/* Background Graphic Accent */}
