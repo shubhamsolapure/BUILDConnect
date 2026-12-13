@@ -1,7 +1,7 @@
 from __future__ import annotations
 import json, os, sqlite3, re, sys, getpass
 from datetime import datetime, timezone, timedelta
-import hashlib, time
+import hashlib, time, math
 from urllib.parse import urlsplit
 from functools import wraps
 from pathlib import Path
@@ -166,7 +166,7 @@ def init_db():
                 trade TEXT NOT NULL, skills TEXT NOT NULL DEFAULT '[]', exp INTEGER NOT NULL DEFAULT 0,
                 city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
                 availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
-                notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
+                notify_consent INTEGER NOT NULL DEFAULT 0, location_lat DOUBLE PRECISION, location_lon DOUBLE PRECISION, created_at TEXT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS worker_profile_links (
                 user_id BIGINT PRIMARY KEY, profile_id BIGINT NOT NULL UNIQUE, created_at TEXT NOT NULL)""",
             """CREATE TABLE IF NOT EXISTS professional_profiles (
@@ -224,6 +224,8 @@ def init_db():
             db.execute("ALTER TABLE professional_profiles ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE")
             # Older deployments created worker_profiles before account linkage was added.
             db.execute("ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS created_by BIGINT")
+            db.execute("ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS location_lat DOUBLE PRECISION")
+            db.execute("ALTER TABLE worker_profiles ADD COLUMN IF NOT EXISTS location_lon DOUBLE PRECISION")
             db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
                           SELECT u.id,wp.id,wp.created_at FROM users u JOIN worker_profiles wp ON wp.phone=u.phone
                           WHERE u.role='Worker' AND u.status='approved' AND u.phone IS NOT NULL
@@ -318,7 +320,12 @@ def init_db():
             trade TEXT NOT NULL, skills TEXT NOT NULL DEFAULT '[]', exp INTEGER NOT NULL DEFAULT 0,
             city TEXT NOT NULL, wage INTEGER NOT NULL DEFAULT 0, team_size INTEGER NOT NULL DEFAULT 1,
             availability TEXT NOT NULL, notify_channel TEXT NOT NULL DEFAULT 'sms',
-            notify_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''')
+            notify_consent INTEGER NOT NULL DEFAULT 0, location_lat REAL, location_lon REAL, created_at TEXT NOT NULL)''')
+        worker_profile_columns = {row['name'] for row in db.execute('PRAGMA table_info(worker_profiles)').fetchall()}
+        if 'location_lat' not in worker_profile_columns:
+            db.execute('ALTER TABLE worker_profiles ADD COLUMN location_lat REAL')
+        if 'location_lon' not in worker_profile_columns:
+            db.execute('ALTER TABLE worker_profiles ADD COLUMN location_lon REAL')
         db.execute('''CREATE TABLE IF NOT EXISTS worker_profile_links (
             user_id INTEGER PRIMARY KEY, profile_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL)''')
         db.execute('''CREATE TABLE IF NOT EXISTS professional_profiles (
@@ -761,6 +768,8 @@ def list_workspace_records(organization_id):
 def worker_profile_json(row):
     item = dict(row)
     item['skills'] = json.loads(item.pop('skills'))
+    item.pop('location_lat', None)
+    item.pop('location_lon', None)
     item.pop('created_by', None)
     item['verified'] = False
     item['rating'] = None
@@ -778,7 +787,7 @@ def list_worker_profiles():
     with connect_db() as db:
         rows = db.execute('''SELECT wp.id, wp.name, wp.phone, wp.trade, wp.skills, wp.exp, wp.city,
                                     wp.wage, wp.team_size, wp.availability, wp.notify_channel,
-                                    wp.notify_consent, wp.created_at,
+                                    wp.notify_consent, wp.location_lat, wp.location_lon, wp.created_at,
                                     COALESCE(
                                       (SELECT u.id FROM worker_profile_links l JOIN users u ON u.id=l.user_id
                                        WHERE l.profile_id=wp.id AND u.role='Worker' AND u.status='approved' LIMIT 1),
@@ -792,6 +801,14 @@ def list_worker_profiles():
                                   AND NOT EXISTS (SELECT 1 FROM worker_profiles wp
                                                   WHERE u.phone IS NOT NULL AND wp.phone=u.phone)
                                 ORDER BY LOWER(u.name), u.id LIMIT 1000''').fetchall()
+    origin_lat = request.args.get('lat', type=float)
+    origin_lon = request.args.get('lon', type=float)
+    radius_km = request.args.get('radius_km', default=25, type=float)
+    use_nearby = origin_lat is not None and origin_lon is not None
+    if use_nearby and (not -90 <= origin_lat <= 90 or not -180 <= origin_lon <= 180):
+        return jsonify(error='Invalid location coordinates.'), 400
+    if not 1 <= radius_km <= 200:
+        return jsonify(error='Distance radius must be between 1 and 200 km.'), 400
     items, seen_users, seen_phones = [], set(), set()
     for row in rows:
         user_id = row['user_id']
@@ -812,6 +829,16 @@ def list_worker_profiles():
         item.pop('notify_consent', None)
         item['notifyConsent'] = False
         item['profile_complete'] = True
+        if use_nearby and row['location_lat'] is not None and row['location_lon'] is not None:
+            lat1, lon1, lat2, lon2 = map(math.radians, (origin_lat, origin_lon, row['location_lat'], row['location_lon']))
+            delta_lat, delta_lon = lat2 - lat1, lon2 - lon1
+            haversine = math.sin(delta_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(delta_lon / 2) ** 2
+            distance = 6371.0088 * 2 * math.asin(min(1, math.sqrt(haversine)))
+            item['distance_km'] = round(distance, 1)
+            if distance > radius_km:
+                continue
+        else:
+            item['distance_km'] = None
         items.append(item)
     for account in accounts:
         if account['id'] in seen_users:
@@ -836,7 +863,9 @@ def list_worker_profiles():
             'status': 'Profile incomplete',
             'profile_complete': False,
         })
-    return jsonify(items=items)
+    if use_nearby:
+        items.sort(key=lambda item: (item.get('distance_km') is None, item.get('distance_km') if item.get('distance_km') is not None else float('inf')))
+    return jsonify(items=items, nearby=use_nearby, radius_km=radius_km if use_nearby else None)
 
 
 @app.get('/api/professional-profiles')
@@ -938,7 +967,14 @@ def create_worker_profile():
     trade = str(data.get('trade', '')).strip()[:80]
     city = str(data.get('city', '')).strip()[:100]
     availability = str(data.get('availability', 'Immediate')).strip()[:60]
-    channel = str(data.get('notifyChannel', 'sms')).strip().lower()
+    channel = 'in_app'
+    try:
+        location_lat = float(data['locationLat']) if data.get('locationLat') not in (None, '') else None
+        location_lon = float(data['locationLon']) if data.get('locationLon') not in (None, '') else None
+    except (TypeError, ValueError):
+        return jsonify(error='Location coordinates are invalid. Please share your location again.'), 400
+    if (location_lat is None) != (location_lon is None) or (location_lat is not None and (not -90 <= location_lat <= 90 or not -180 <= location_lon <= 180)):
+        return jsonify(error='Location coordinates are invalid. Please share your location again.'), 400
     try:
         exp = int(data.get('exp', 0))
         wage = int(data.get('wage', 0))
@@ -971,17 +1007,17 @@ def create_worker_profile():
             profile_id = linked_profile['profile_id']
             db.execute('''UPDATE worker_profiles
                           SET created_by=?,name=?,phone=?,trade=?,skills=?,exp=?,city=?,wage=?,team_size=?,
-                              availability=?,notify_channel=?,notify_consent=?,created_at=?
+                              availability=?,notify_channel=?,notify_consent=?,location_lat=?,location_lon=?,created_at=?
                           WHERE id=?''',
                        (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
-                        exp, city, wage, team_size, availability, channel, int(notify_consent), stamp, profile_id))
+                        exp, city, wage, team_size, availability, channel, int(notify_consent), location_lat, location_lon, stamp, profile_id))
         else:
             cur = db.execute('''INSERT INTO worker_profiles
                                 (created_by,name,phone,trade,skills,exp,city,wage,team_size,availability,
-                                 notify_channel,notify_consent,created_at)
-                                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
+                                 notify_channel,notify_consent,location_lat,location_lon,created_at)
+                                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id''',
                              (g.current_user['id'], name, phone, trade, json.dumps(skills, ensure_ascii=False),
-                              exp, city, wage, team_size, availability, channel, int(notify_consent), stamp))
+                              exp, city, wage, team_size, availability, channel, int(notify_consent), location_lat, location_lon, stamp))
             profile_id = cur.fetchone()['id']
         if g.current_user['role'] == 'Worker':
             db.execute('''INSERT INTO worker_profile_links(user_id,profile_id,created_at)
@@ -989,7 +1025,7 @@ def create_worker_profile():
                           profile_id=excluded.profile_id,created_at=excluded.created_at''',
                        (g.current_user['id'], profile_id, stamp))
         row = db.execute('''SELECT id,name,phone,trade,skills,exp,city,wage,team_size,
-                                   availability,notify_channel,notify_consent,created_at
+                                   availability,notify_channel,notify_consent,location_lat,location_lon,created_at
                             FROM worker_profiles WHERE id=?''', (profile_id,)).fetchone()
     item = worker_profile_json(row)
     item['id'] = 'profile-' + str(item['id'])
