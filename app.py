@@ -801,10 +801,15 @@ def list_worker_profiles():
                                   AND NOT EXISTS (SELECT 1 FROM worker_profiles wp
                                                   WHERE u.phone IS NOT NULL AND wp.phone=u.phone)
                                 ORDER BY LOWER(u.name), u.id LIMIT 1000''').fetchall()
+    has_lat, has_lon = 'lat' in request.args, 'lon' in request.args
+    if has_lat != has_lon:
+        return jsonify(error='Provide both latitude and longitude for nearby search.'), 400
     origin_lat = request.args.get('lat', type=float)
     origin_lon = request.args.get('lon', type=float)
     radius_km = request.args.get('radius_km', default=25, type=float)
-    use_nearby = origin_lat is not None and origin_lon is not None
+    use_nearby = has_lat and has_lon
+    if use_nearby and (origin_lat is None or origin_lon is None):
+        return jsonify(error='Invalid location coordinates.'), 400
     if use_nearby and (not -90 <= origin_lat <= 90 or not -180 <= origin_lon <= 180):
         return jsonify(error='Invalid location coordinates.'), 400
     if not 1 <= radius_km <= 200:
@@ -843,6 +848,8 @@ def list_worker_profiles():
                 continue
         items.append(item)
     for account in accounts:
+        if use_nearby:
+            continue
         if account['id'] in seen_users:
             continue
         items.append({
