@@ -281,11 +281,15 @@
         @media(prefers-reduced-motion:reduce) {.bc-float-chip,.bc-crane-cable,.bc-orbit-two {animation:none!important;}#root .bc-project-card:hover {transform:none;}}
 
 
+        /* Shared responsive hero treatment for the root HTML copy */
+        .bc-home-hero { isolation:isolate; box-shadow:0 24px 55px rgba(16,42,67,.22),inset 0 1px 0 rgba(255,255,255,.16); }
+        @media(max-width:768px){ #root .bc-home-hero { min-height:350px; } }
+
         /* BUILDConnect 3D construction + mobile-first polish */
         .bc-topbar-inner { min-height:4rem; }
         .bc-global-search { min-width:0; }
         .bc-main-nav-inner { width:max-content; min-width:100%; }
-        #root nav[aria-label="Main navigation"] { scrollbar-width:thin; scrollbar-color:#94a3b8 transparent; }
+        #root nav.sticky { scrollbar-width:thin; scrollbar-color:#94a3b8 transparent; }
         .bc-construction-hero {
           position:relative; isolation:isolate; min-height:330px; overflow:hidden;
           border:1px solid rgba(255,255,255,.2);
@@ -341,7 +345,7 @@
           .bc-topbar-inner > .bc-topbar-controls { gap:.45rem; }
           .bc-topbar-inner > .bc-topbar-controls button { min-height:38px; }
           .bc-main-nav-inner { padding-left:.75rem!important; padding-right:.75rem!important; gap:.25rem!important; }
-          #root nav[aria-label="Main navigation"] { position:sticky; top:0; }
+          #root nav.sticky { position:sticky; top:0; }
           .bc-construction-hero { min-height:350px; }
           .bc-hero-copy { max-width:100%; }
           .bc-hero-art { right:-130px; width:70%; min-width:280px; height:78%; opacity:.24; }
