@@ -619,6 +619,22 @@ class SecurityRegressionTests(unittest.TestCase):
             for key, value in payload.items():
                 self.assertEqual(item["payload"][key], value)
 
+    def test_project_operation_payload_validation_rejects_invalid_values(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        invalid_records = [
+            {"record_type": "expense", "title": "Negative cost", "payload": {"amount": -1, "expense_date": "2026-12-13"}},
+            {"record_type": "expense", "title": "Bad date", "payload": {"amount": 100, "expense_date": "2026-02-31"}},
+            {"record_type": "task", "title": "Bad priority", "payload": {"priority": "Impossible", "progress": 0}},
+            {"record_type": "site_log", "title": "Empty report", "payload": {"report_date": "2026-12-13", "work_completed": "   "}},
+        ]
+        for record in invalid_records:
+            with self.subTest(record=record["title"]):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records", json=record
+                )
+                self.assertEqual(response.status_code, 400, response.get_json())
+
     def test_worker_cannot_create_project_operations_records(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
