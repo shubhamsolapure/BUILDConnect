@@ -1261,7 +1261,11 @@ def validate_workspace_operation_payload(record_type, payload):
         except (TypeError, ValueError):
             return False
 
-    if record_type in {'task', 'milestone'}:
+    if record_type == 'project':
+        budget = payload.get('budget_estimate')
+        if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or not 0 < budget < 1_000_000_000_000):
+            return 'budget_estimate must be a positive number below 1,000,000,000,000.'
+    elif record_type in {'task', 'milestone'}:
         if payload.get('due_date') not in (None, '') and not valid_date(payload.get('due_date')):
             return 'due_date must use YYYY-MM-DD format.'
         if payload.get('priority', 'Medium') not in {'Low', 'Medium', 'High', 'Critical'}:
@@ -1292,6 +1296,9 @@ def validate_workspace_operation_payload(record_type, payload):
             return 'amount must be a positive number below 1,000,000,000,000.'
         if not valid_date(payload.get('expense_date')):
             return 'expense_date must use YYYY-MM-DD format.'
+        project_id = payload.get('project_record_id')
+        if project_id is not None and (isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0):
+            return 'project_record_id must be a positive integer.'
         for key, limit in (('category', 80), ('vendor', 200)):
             if key in payload and (not isinstance(payload[key], str) or len(payload[key]) > limit):
                 return key + ' must be text no longer than ' + str(limit) + ' characters.'
@@ -1325,6 +1332,10 @@ def create_workspace_record(organization_id):
             return jsonify(error='You do not have access to this organization.'), 403
         if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
             return jsonify(error='This workspace role is read-only. Ask the owner to grant Editor access.'), 403
+        if record_type == 'expense' and payload.get('project_record_id') is not None:
+            linked_project = db.execute("SELECT id FROM workspace_records WHERE id=? AND organization_id=? AND record_type='project'", (payload['project_record_id'], organization_id)).fetchone()
+            if not linked_project:
+                return jsonify(error='The linked project must belong to this workspace.'), 400
         cur = db.execute('''INSERT INTO workspace_records
                             (organization_id,record_type,title,payload,created_by,created_at,updated_at)
                             VALUES(?,?,?,?,?,?,?) RETURNING id''',
@@ -1367,6 +1378,10 @@ def update_workspace_record(organization_id, record_id):
         payload_error = validate_workspace_operation_payload(existing['record_type'], payload)
         if payload_error:
             return jsonify(error=payload_error), 400
+        if existing['record_type'] == 'expense' and payload.get('project_record_id') is not None:
+            linked_project = db.execute("SELECT id FROM workspace_records WHERE id=? AND organization_id=? AND record_type='project'", (payload['project_record_id'], organization_id)).fetchone()
+            if not linked_project:
+                return jsonify(error='The linked project must belong to this workspace.'), 400
         cur = db.execute('''UPDATE workspace_records SET title=?, payload=?, updated_at=?
                             WHERE id=? AND organization_id=?''',
                          (title.strip(), json.dumps(payload, ensure_ascii=False), now(), record_id, organization_id))
