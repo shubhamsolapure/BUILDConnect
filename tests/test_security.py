@@ -619,6 +619,37 @@ class SecurityRegressionTests(unittest.TestCase):
             for key, value in payload.items():
                 self.assertEqual(item["payload"][key], value)
 
+    def test_project_budget_and_linked_expenses_are_scoped_to_workspace(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization("Budget workspace")
+        project = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Kitchen renovation",
+                  "payload": {"budget_estimate": 250000}},
+        )
+        self.assertEqual(project.status_code, 201, project.get_json())
+        project_id = project.get_json()["id"]
+        expense = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "expense", "title": "Cement",
+                  "payload": {"amount": 12000, "expense_date": "2026-12-13",
+                              "category": "Materials", "project_record_id": project_id}},
+        )
+        self.assertEqual(expense.status_code, 201, expense.get_json())
+        other_workspace_id = self.create_organization("Separate workspace")
+        cross_link = self.client.post(
+            f"/api/organizations/{other_workspace_id}/records",
+            json={"record_type": "expense", "title": "Cross-linked expense",
+                  "payload": {"amount": 100, "expense_date": "2026-12-13",
+                              "project_record_id": project_id}},
+        )
+        self.assertEqual(cross_link.status_code, 400)
+        listed = self.client.get(f"/api/organizations/{organization_id}/records").get_json()["items"]
+        saved_project = next(item for item in listed if item["record_type"] == "project")
+        saved_expense = next(item for item in listed if item["record_type"] == "expense")
+        self.assertEqual(saved_project["payload"]["budget_estimate"], 250000)
+        self.assertEqual(saved_expense["payload"]["project_record_id"], project_id)
+
     def test_project_operation_payload_validation_rejects_invalid_values(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
