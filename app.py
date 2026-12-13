@@ -1250,6 +1250,61 @@ def assign_project_professional(organization_id, record_id):
                    message='Assignment invitation created and an in-app notification was added.'), 201
 
 
+def validate_workspace_operation_payload(record_type, payload):
+    """Validate core fields for first-party project-operation records."""
+    def valid_date(value):
+        if not isinstance(value, str) or not value:
+            return False
+        try:
+            datetime.strptime(value, '%Y-%m-%d')
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    if record_type == 'project':
+        budget = payload.get('budget_estimate')
+        if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or not 0 < budget < 1_000_000_000_000):
+            return 'budget_estimate must be a positive number below 1,000,000,000,000.'
+    elif record_type in {'task', 'milestone'}:
+        if payload.get('due_date') not in (None, '') and not valid_date(payload.get('due_date')):
+            return 'due_date must use YYYY-MM-DD format.'
+        if payload.get('priority', 'Medium') not in {'Low', 'Medium', 'High', 'Critical'}:
+            return 'priority must be Low, Medium, High, or Critical.'
+        if payload.get('status', 'Not started') not in {'Not started', 'In progress', 'In Progress', 'Blocked', 'Completed', 'Pending'}:
+            return 'Unsupported task status.'
+        progress = payload.get('progress', 0)
+        if isinstance(progress, bool) or not isinstance(progress, (int, float)) or not 0 <= progress <= 100:
+            return 'progress must be a number between 0 and 100.'
+        assignee = payload.get('assignee', '')
+        if not isinstance(assignee, str) or len(assignee) > 120:
+            return 'assignee must be text no longer than 120 characters.'
+    elif record_type == 'site_log':
+        if not valid_date(payload.get('report_date')):
+            return 'report_date must use YYYY-MM-DD format.'
+        work = payload.get('work_completed')
+        if not isinstance(work, str) or not work.strip() or len(work) > 3000:
+            return 'work_completed is required and must be no longer than 3000 characters.'
+        crew_count = payload.get('crew_count')
+        if crew_count is not None and (isinstance(crew_count, bool) or not isinstance(crew_count, int) or not 0 <= crew_count <= 10000):
+            return 'crew_count must be a whole number between 0 and 10000.'
+        for key in ('delays', 'materials_used', 'issues'):
+            if key in payload and (not isinstance(payload[key], str) or len(payload[key]) > 1500):
+                return key + ' must be text no longer than 1500 characters.'
+    elif record_type == 'expense':
+        amount = payload.get('amount')
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount < 1_000_000_000_000:
+            return 'amount must be a positive number below 1,000,000,000,000.'
+        if not valid_date(payload.get('expense_date')):
+            return 'expense_date must use YYYY-MM-DD format.'
+        project_id = payload.get('project_record_id')
+        if project_id is not None and (isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0):
+            return 'project_record_id must be a positive integer.'
+        for key, limit in (('category', 80), ('vendor', 200)):
+            if key in payload and (not isinstance(payload[key], str) or len(payload[key]) > limit):
+                return key + ' must be text no longer than ' + str(limit) + ' characters.'
+    return None
+
+
 @app.post('/api/organizations/<int:organization_id>/records')
 @login_required
 def create_workspace_record(organization_id):
@@ -1260,13 +1315,16 @@ def create_workspace_record(organization_id):
     record_type = str(data.get('record_type', '')).strip().lower()
     title = str(data.get('title', '')).strip()
     payload = data.get('payload', {})
-    if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer', 'procurement'}:
+    if record_type not in {'project', 'issue', 'document', 'worker', 'surplus', 'work_offer', 'procurement', 'task', 'milestone', 'site_log', 'expense'}:
         return jsonify(error='Unsupported record_type.'), 400
     title = title.strip()
     if not title or len(title) > 200 or not isinstance(payload, dict):
         return jsonify(error='A title of 1 to 200 characters and a JSON object payload are required.'), 400
     if len(json.dumps(payload, ensure_ascii=False)) > 100_000:
         return jsonify(error='Payload must be no larger than 100 KB.'), 400
+    payload_error = validate_workspace_operation_payload(record_type, payload)
+    if payload_error:
+        return jsonify(error=payload_error), 400
     stamp = now()
     with connect_db() as db:
         membership = organization_membership(db, organization_id, g.current_user['id'])
@@ -1274,6 +1332,10 @@ def create_workspace_record(organization_id):
             return jsonify(error='You do not have access to this organization.'), 403
         if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
             return jsonify(error='This workspace role is read-only. Ask the owner to grant Editor access.'), 403
+        if record_type == 'expense' and payload.get('project_record_id') is not None:
+            linked_project = db.execute("SELECT id FROM workspace_records WHERE id=? AND organization_id=? AND record_type='project'", (payload['project_record_id'], organization_id)).fetchone()
+            if not linked_project:
+                return jsonify(error='The linked project must belong to this workspace.'), 400
         cur = db.execute('''INSERT INTO workspace_records
                             (organization_id,record_type,title,payload,created_by,created_at,updated_at)
                             VALUES(?,?,?,?,?,?,?) RETURNING id''',
@@ -1310,6 +1372,16 @@ def update_workspace_record(organization_id, record_id):
             return jsonify(error='You do not have access to this organization.'), 403
         if membership['role'] not in {'org_owner', 'org_admin', 'editor'}:
             return jsonify(error='This workspace role is read-only. Ask the owner to grant Editor access.'), 403
+        existing = db.execute('SELECT record_type FROM workspace_records WHERE id=? AND organization_id=?', (record_id, organization_id)).fetchone()
+        if not existing:
+            return jsonify(error='Workspace record not found.'), 404
+        payload_error = validate_workspace_operation_payload(existing['record_type'], payload)
+        if payload_error:
+            return jsonify(error=payload_error), 400
+        if existing['record_type'] == 'expense' and payload.get('project_record_id') is not None:
+            linked_project = db.execute("SELECT id FROM workspace_records WHERE id=? AND organization_id=? AND record_type='project'", (payload['project_record_id'], organization_id)).fetchone()
+            if not linked_project:
+                return jsonify(error='The linked project must belong to this workspace.'), 400
         cur = db.execute('''UPDATE workspace_records SET title=?, payload=?, updated_at=?
                             WHERE id=? AND organization_id=?''',
                          (title.strip(), json.dumps(payload, ensure_ascii=False), now(), record_id, organization_id))

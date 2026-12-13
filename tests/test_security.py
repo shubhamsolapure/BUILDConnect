@@ -594,6 +594,92 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertEqual(item["title"], "OPC cement")
         self.assertEqual(item["payload"]["quantity"], 100)
 
+    def test_project_operations_records_persist_and_are_organization_scoped(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        operations = [
+            ("task", "Pour foundation", {"status": "In Progress", "due_date": "2026-12-20", "priority": "High"}),
+            ("milestone", "Foundation complete", {"status": "Pending", "due_date": "2026-12-24"}),
+            ("site_log", "Daily site report", {"report_date": "2026-12-13", "work_completed": "Excavation completed"}),
+            ("expense", "Cement delivery", {"amount": 12500.0, "category": "Materials", "expense_date": "2026-12-13"}),
+        ]
+        for record_type, title, payload in operations:
+            with self.subTest(record_type=record_type):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records",
+                    json={"record_type": record_type, "title": title, "payload": payload},
+                )
+                self.assertEqual(response.status_code, 201, response.get_json())
+        listed = self.client.get(f"/api/organizations/{organization_id}/records")
+        self.assertEqual(listed.status_code, 200)
+        items = listed.get_json()["items"]
+        for record_type, title, payload in operations:
+            item = next(row for row in items if row["record_type"] == record_type)
+            self.assertEqual(item["title"], title)
+            for key, value in payload.items():
+                self.assertEqual(item["payload"][key], value)
+
+    def test_project_budget_and_linked_expenses_are_scoped_to_workspace(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization("Budget workspace")
+        project = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "project", "title": "Kitchen renovation",
+                  "payload": {"budget_estimate": 250000}},
+        )
+        self.assertEqual(project.status_code, 201, project.get_json())
+        project_id = project.get_json()["id"]
+        expense = self.client.post(
+            f"/api/organizations/{organization_id}/records",
+            json={"record_type": "expense", "title": "Cement",
+                  "payload": {"amount": 12000, "expense_date": "2026-12-13",
+                              "category": "Materials", "project_record_id": project_id}},
+        )
+        self.assertEqual(expense.status_code, 201, expense.get_json())
+        other_workspace_id = self.create_organization("Separate workspace")
+        cross_link = self.client.post(
+            f"/api/organizations/{other_workspace_id}/records",
+            json={"record_type": "expense", "title": "Cross-linked expense",
+                  "payload": {"amount": 100, "expense_date": "2026-12-13",
+                              "project_record_id": project_id}},
+        )
+        self.assertEqual(cross_link.status_code, 400)
+        listed = self.client.get(f"/api/organizations/{organization_id}/records").get_json()["items"]
+        saved_project = next(item for item in listed if item["record_type"] == "project")
+        saved_expense = next(item for item in listed if item["record_type"] == "expense")
+        self.assertEqual(saved_project["payload"]["budget_estimate"], 250000)
+        self.assertEqual(saved_expense["payload"]["project_record_id"], project_id)
+
+    def test_project_operation_payload_validation_rejects_invalid_values(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        invalid_records = [
+            {"record_type": "expense", "title": "Negative cost", "payload": {"amount": -1, "expense_date": "2026-12-13"}},
+            {"record_type": "expense", "title": "Bad date", "payload": {"amount": 100, "expense_date": "2026-02-31"}},
+            {"record_type": "task", "title": "Bad priority", "payload": {"priority": "Impossible", "progress": 0}},
+            {"record_type": "site_log", "title": "Empty report", "payload": {"report_date": "2026-12-13", "work_completed": "   "}},
+        ]
+        for record in invalid_records:
+            with self.subTest(record=record["title"]):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records", json=record
+                )
+                self.assertEqual(response.status_code, 400, response.get_json())
+
+    def test_worker_cannot_create_project_operations_records(self):
+        self.assertEqual(self.login().status_code, 200)
+        organization_id = self.create_organization()
+        self.create_user("operations-worker@example.test", "Worker", "approved")
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.login("operations-worker@example.test").status_code, 200)
+        for record_type in ("task", "milestone", "site_log", "expense"):
+            with self.subTest(record_type=record_type):
+                response = self.client.post(
+                    f"/api/organizations/{organization_id}/records",
+                    json={"record_type": record_type, "title": "Should be blocked", "payload": {}},
+                )
+                self.assertEqual(response.status_code, 403)
+
     def test_worker_cannot_create_procurement_request(self):
         self.assertEqual(self.login().status_code, 200)
         organization_id = self.create_organization()
