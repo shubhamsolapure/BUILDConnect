@@ -127,6 +127,11 @@
         }
 
 
+        .bc-auth-shell { background:radial-gradient(ellipse at 8% 8%,rgba(45,212,191,.14),transparent 32rem),linear-gradient(135deg,#f8fafc,#eaf1f7); }
+        .bc-auth-story { background:radial-gradient(circle at 85% 18%,rgba(45,212,191,.22),transparent 25rem),linear-gradient(145deg,#0b1d30 0%,#153c59 58%,#0f766e 125%); }
+        .bc-auth-orbit { box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025),0 0 0 90px rgba(255,255,255,.018); }
+        @media(max-width:1023px){ .bc-auth-shell > div { min-height:0; } .bc-auth-story { min-height:470px; } }
+        @media(max-width:640px){ .bc-auth-story { min-height:0; padding:2rem 1.5rem; } .bc-auth-story .mt-10 { margin-top:1.5rem; } }
         /* Modern professional dashboards */
         .bc-dashboard-hero { position:relative; isolation:isolate; overflow:hidden; background:radial-gradient(circle at 88% 10%,rgba(16,185,129,.26),transparent 28%),linear-gradient(115deg,#102a43 0%,#183e5c 58%,#0f766e 120%); }
         .bc-dashboard-hero:after { content:""; position:absolute; z-index:-1; width:19rem; height:19rem; right:-7rem; bottom:-12rem; border:1px solid rgba(255,255,255,.15); border-radius:50%; box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025); }
@@ -1337,12 +1342,29 @@
             }
             if (!authUser) {
                 return (
-                    <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4 py-10">
-                        <form onSubmit={handleAuthSubmit} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl space-y-5">
-                            <div className="text-center">
-                                <div className="text-3xl font-bold text-slate-900">BUILD<span className="text-emerald-600">Connect</span></div>
-                                <p className="mt-2 text-sm text-slate-500">{authMode === 'login' ? 'Log in to your construction workspace' : 'Create your BUILDConnect account'}</p>
-                            </div>
+                    <main className="bc-auth-shell min-h-screen px-4 py-8 sm:px-6 lg:px-8">
+                        <div className="mx-auto grid min-h-[calc(100vh-4rem)] w-full max-w-6xl overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-2xl lg:grid-cols-[1.05fr_.95fr]">
+                            <section className="bc-auth-story relative flex flex-col justify-between overflow-hidden p-8 text-white sm:p-12 lg:p-14">
+                                <div className="relative z-10">
+                                    <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold tracking-wide text-teal-100">CONSTRUCTION NETWORK · INDIA</div>
+                                    <div className="mt-10 text-4xl font-extrabold tracking-tight sm:text-5xl">Build better.<br/><span className="text-teal-300">Together.</span></div>
+                                    <p className="mt-5 max-w-md text-base leading-7 text-slate-200">One workspace to discover skilled people, connect with construction professionals and keep projects moving.</p>
+                                    <div className="mt-10 grid gap-3 sm:grid-cols-2">
+                                        <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur"><div className="text-sm font-semibold">Find nearby workers</div><p className="mt-1 text-xs leading-5 text-slate-300">Explore profiles by trade and location.</p></div>
+                                        <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur"><div className="text-sm font-semibold">Manage work offers</div><p className="mt-1 text-xs leading-5 text-slate-300">Send, receive and track work requests.</p></div>
+                                        <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur"><div className="text-sm font-semibold">Coordinate projects</div><p className="mt-1 text-xs leading-5 text-slate-300">Keep teams and project updates together.</p></div>
+                                        <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur"><div className="text-sm font-semibold">Connect professionals</div><p className="mt-1 text-xs leading-5 text-slate-300">Discover engineers, contractors and suppliers.</p></div>
+                                    </div>
+                                </div>
+                                <div className="relative z-10 mt-12 border-t border-white/15 pt-5 text-xs text-slate-300">A connected workspace for India's construction community.</div>
+                                <div className="bc-auth-orbit pointer-events-none absolute -bottom-36 -right-28 h-96 w-96 rounded-full border border-white/10"></div>
+                            </section>
+                            <section className="flex items-center justify-center bg-white px-6 py-10 sm:px-12 lg:px-14">
+                                <form onSubmit={handleAuthSubmit} className="w-full max-w-md space-y-5">
+                                    <div className="mb-8">
+                                        <div className="text-3xl font-extrabold tracking-tight text-slate-900">BUILD<span className="text-emerald-600">Connect</span></div>
+                                        <p className="mt-2 text-sm text-slate-500">{authMode === 'login' ? 'Welcome back. Sign in to continue.' : 'Create your account to get started.'}</p>
+                                    </div>
                             {authError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{authError}</div>}
                             {authNotice && <div role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{authNotice}</div>}
                             {authMode === 'register' && <>
@@ -1402,8 +1424,10 @@
                                 </button>
                             </p>
                             
-                        </form>
-                    </div>
+                                </form>
+                            </section>
+                        </div>
+                    </main>
                 );
             }
 
