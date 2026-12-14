@@ -669,8 +669,14 @@
                 };
                 setWorkersDataReady(false); setWorkersDataError('');
                 loadNotifications(); loadSummary(); loadWorkers();
-                const refresh = window.setInterval(() => { loadNotifications(); loadSummary(); loadWorkers(); }, 60000);
-                return () => { cancelled = true; window.clearInterval(refresh); };
+                // Keep notifications responsive without repeatedly reloading heavier dashboard data.
+                const notificationRefresh = window.setInterval(loadNotifications, 5000);
+                const dashboardRefresh = window.setInterval(() => { loadSummary(); loadWorkers(); }, 60000);
+                return () => {
+                    cancelled = true;
+                    window.clearInterval(notificationRefresh);
+                    window.clearInterval(dashboardRefresh);
+                };
             }, [authUser]);
             // Organization-scoped workspace data. These records use the membership-protected API,
             // separately from the legacy Admin-only shared demo state below.
