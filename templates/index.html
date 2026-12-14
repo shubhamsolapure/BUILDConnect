@@ -469,6 +469,84 @@
           #root .bc-hero-copy { animation:none!important; }
         }
 
+    
+        /* BUILDConnect visual refresh: light-first, compact header, accessible theme contrast */
+        :root { color-scheme: light; --bc-ink:#142b45; --bc-muted:#64748b; --bc-line:#e2e8f0; --bc-brand:#0f766e; }
+        html:not(.dark) body { background:#f4f7fb; color:#172b43; }
+        html:not(.dark) #root header.sticky {
+          background:#ffffff !important; color:#142b45 !important;
+          border-color:#e2e8f0 !important;
+          box-shadow:0 2px 12px rgba(15,42,67,.06) !important;
+        }
+        html:not(.dark) #root header.sticky .text-white { color:#142b45 !important; }
+        html:not(.dark) #root header.sticky .text-emerald-400 { color:#0f766e !important; }
+        html:not(.dark) #root header.sticky .text-slate-200,
+        html:not(.dark) #root header.sticky .text-slate-300 { color:#526579 !important; }
+        html:not(.dark) #root header.sticky .bg-navy-800,
+        html:not(.dark) #root header.sticky .bg-navy-700 {
+          background:#f1f5f9 !important; color:#334155 !important;
+          border-color:#dbe4ed !important;
+        }
+        html:not(.dark) #root header.sticky .bc-global-search input {
+          min-height:42px; background:#f8fafc !important; color:#172b43 !important;
+          border:1px solid #dbe4ed !important; border-radius:12px !important;
+          box-shadow:inset 0 1px 2px rgba(15,23,42,.025);
+        }
+        html:not(.dark) #root header.sticky .bc-global-search input::placeholder { color:#8291a3 !important; opacity:1; }
+        html:not(.dark) #root header.sticky .bc-global-search > i { color:#718096 !important; }
+        html:not(.dark) #root header.sticky button {
+          border-radius:10px; font-weight:600;
+        }
+        html:not(.dark) #root header.sticky button:hover {
+          filter:brightness(.98);
+        }
+        html.dark { color-scheme:dark; }
+        html.dark body { background:#0b1421; color:#e5edf5; }
+        html.dark #root header.sticky {
+          background:#101f31 !important; color:#f8fafc !important;
+          border-color:#26384d !important;
+          box-shadow:0 2px 16px rgba(0,0,0,.22) !important;
+        }
+        html.dark #root header.sticky .text-white { color:#f8fafc !important; }
+        html.dark #root header.sticky .bc-global-search input {
+          min-height:42px; background:#182b40 !important; color:#f8fafc !important;
+          border:1px solid #344b63 !important; border-radius:12px !important;
+        }
+        html.dark #root header.sticky .bc-global-search input::placeholder { color:#9aabbd !important; }
+        html.dark #root header.sticky .bg-navy-800,
+        html.dark #root header.sticky .bg-navy-700 {
+          background:#1b3047 !important; color:#e2eaf2 !important;
+          border-color:#344b63 !important;
+        }
+        html.dark #root main { color:#e5edf5; }
+        html.dark #root .bg-white { background-color:#142438 !important; }
+        html.dark #root .text-slate-900,
+        html.dark #root .text-gray-900 { color:#edf4fb !important; }
+        html.dark #root .border-slate-200,
+        html.dark #root .border-gray-200 { border-color:#30445a !important; }
+        @media (max-width:768px) {
+          #root header.sticky .bc-topbar-inner {
+            height:auto !important; min-height:0; padding-top:12px; padding-bottom:12px;
+            gap:12px; align-items:center;
+          }
+          #root header.sticky .bc-topbar-inner > .bc-global-search {
+            order:3; flex:1 0 100%; width:100%; max-width:none;
+          }
+          #root header.sticky .bc-topbar-controls {
+            width:100%; justify-content:flex-start; gap:8px;
+          }
+          #root header.sticky .bc-topbar-controls button {
+            min-height:40px; padding:9px 12px;
+          }
+          #root header.sticky .bc-topbar-inner > div:first-child { flex:1 1 auto; }
+          #root header.sticky .bc-topbar-inner > div:first-child .text-xl { font-size:19px; }
+        }
+        @media (max-width:420px) {
+          #root header.sticky .bc-topbar-inner { padding-left:14px; padding-right:14px; }
+          #root header.sticky .bc-topbar-controls { flex-wrap:wrap; }
+          #root header.sticky .bc-global-search input { font-size:14px; }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
