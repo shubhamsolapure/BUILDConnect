@@ -48,7 +48,7 @@
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.474.0/dist/umd/lucide.js"></script>
     
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -3446,12 +3446,32 @@
         const root = ReactDOM.createRoot(rootElement);
         root.render(<App />);
 
-        // Re-initialize Lucide Icons on every render loop
-        setTimeout(() => {
-            if(window.lucide) {
-                window.lucide.createIcons();
+        // Convert Lucide placeholders after React inserts or updates dashboard content.
+        // Pin the library version in the head so icon names and rendering stay consistent.
+        const iconRoot = rootElement;
+        const refreshLucideIcons = () => {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons({ root: iconRoot, attrs: { 'stroke-width': 1.8 } });
             }
-        }, 100);
+        };
+        refreshLucideIcons();
+        if (window.MutationObserver && iconRoot) {
+            let iconRefreshQueued = false;
+            const iconObserver = new MutationObserver(() => {
+                if (iconRefreshQueued) return;
+                iconRefreshQueued = true;
+                window.requestAnimationFrame(() => {
+                    iconRefreshQueued = false;
+                    refreshLucideIcons();
+                });
+            });
+            iconObserver.observe(iconRoot, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['data-lucide']
+            });
+        }
     </script>
 
     <button id="buildconnect-install-button" type="button" hidden
