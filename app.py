@@ -1725,13 +1725,19 @@ def sitemap():
 
 @app.get('/robots.txt')
 def robots_txt():
+    # A single rule group avoids user-agent group ambiguity. Public pages are
+    # crawlable; private API endpoints are not intended for search indexing.
     from flask import Response
     response = Response(
-        'User-agent: Googlebot\nAllow: /\n\nUser-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n',
+        'User-agent: *\nAllow: /\nDisallow: /api/\n\n'
+        'Sitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n',
+        status=200,
         mimetype='text/plain'
     )
-    # Prevent an old restrictive robots.txt response from remaining cached.
-    response.headers['Cache-Control'] = 'no-cache, max-age=0, must-revalidate'
+    # Keep stale restrictive robots responses from being reused by intermediaries.
+    response.headers['Cache-Control'] = 'no-store, no-cache, max-age=0, must-revalidate'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
     return response
 
 
