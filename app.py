@@ -1727,7 +1727,7 @@ def sitemap():
 def robots_txt():
     from flask import Response
     response = Response(
-        'User-agent: Googlebot\\nAllow: /\\n\\nUser-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\\n',
+        'User-agent: Googlebot\nAllow: /\n\nUser-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n',
         mimetype='text/plain'
     )
     # Prevent an old restrictive robots.txt response from remaining cached.
