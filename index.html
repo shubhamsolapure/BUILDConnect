@@ -469,6 +469,84 @@
           #root .bc-hero-copy { animation:none!important; }
         }
 
+    
+        /* BUILDConnect visual refresh: light-first, compact header, accessible theme contrast */
+        :root { color-scheme: light; --bc-ink:#142b45; --bc-muted:#64748b; --bc-line:#e2e8f0; --bc-brand:#0f766e; }
+        html:not(.dark) body { background:#f4f7fb; color:#172b43; }
+        html:not(.dark) #root header.sticky {
+          background:#ffffff !important; color:#142b45 !important;
+          border-color:#e2e8f0 !important;
+          box-shadow:0 2px 12px rgba(15,42,67,.06) !important;
+        }
+        html:not(.dark) #root header.sticky .text-white { color:#142b45 !important; }
+        html:not(.dark) #root header.sticky .text-emerald-400 { color:#0f766e !important; }
+        html:not(.dark) #root header.sticky .text-slate-200,
+        html:not(.dark) #root header.sticky .text-slate-300 { color:#526579 !important; }
+        html:not(.dark) #root header.sticky .bg-navy-800,
+        html:not(.dark) #root header.sticky .bg-navy-700 {
+          background:#f1f5f9 !important; color:#334155 !important;
+          border-color:#dbe4ed !important;
+        }
+        html:not(.dark) #root header.sticky .bc-global-search input {
+          min-height:42px; background:#f8fafc !important; color:#172b43 !important;
+          border:1px solid #dbe4ed !important; border-radius:12px !important;
+          box-shadow:inset 0 1px 2px rgba(15,23,42,.025);
+        }
+        html:not(.dark) #root header.sticky .bc-global-search input::placeholder { color:#8291a3 !important; opacity:1; }
+        html:not(.dark) #root header.sticky .bc-global-search > i { color:#718096 !important; }
+        html:not(.dark) #root header.sticky button {
+          border-radius:10px; font-weight:600;
+        }
+        html:not(.dark) #root header.sticky button:hover {
+          filter:brightness(.98);
+        }
+        html.dark { color-scheme:dark; }
+        html.dark body { background:#0b1421; color:#e5edf5; }
+        html.dark #root header.sticky {
+          background:#101f31 !important; color:#f8fafc !important;
+          border-color:#26384d !important;
+          box-shadow:0 2px 16px rgba(0,0,0,.22) !important;
+        }
+        html.dark #root header.sticky .text-white { color:#f8fafc !important; }
+        html.dark #root header.sticky .bc-global-search input {
+          min-height:42px; background:#182b40 !important; color:#f8fafc !important;
+          border:1px solid #344b63 !important; border-radius:12px !important;
+        }
+        html.dark #root header.sticky .bc-global-search input::placeholder { color:#9aabbd !important; }
+        html.dark #root header.sticky .bg-navy-800,
+        html.dark #root header.sticky .bg-navy-700 {
+          background:#1b3047 !important; color:#e2eaf2 !important;
+          border-color:#344b63 !important;
+        }
+        html.dark #root main { color:#e5edf5; }
+        html.dark #root .bg-white { background-color:#142438 !important; }
+        html.dark #root .text-slate-900,
+        html.dark #root .text-gray-900 { color:#edf4fb !important; }
+        html.dark #root .border-slate-200,
+        html.dark #root .border-gray-200 { border-color:#30445a !important; }
+        @media (max-width:768px) {
+          #root header.sticky .bc-topbar-inner {
+            height:auto !important; min-height:0; padding-top:12px; padding-bottom:12px;
+            gap:12px; align-items:center;
+          }
+          #root header.sticky .bc-topbar-inner > .bc-global-search {
+            order:3; flex:1 0 100%; width:100%; max-width:none;
+          }
+          #root header.sticky .bc-topbar-controls {
+            width:100%; justify-content:flex-start; gap:8px;
+          }
+          #root header.sticky .bc-topbar-controls button {
+            min-height:40px; padding:9px 12px;
+          }
+          #root header.sticky .bc-topbar-inner > div:first-child { flex:1 1 auto; }
+          #root header.sticky .bc-topbar-inner > div:first-child .text-xl { font-size:19px; }
+        }
+        @media (max-width:420px) {
+          #root header.sticky .bc-topbar-inner { padding-left:14px; padding-right:14px; }
+          #root header.sticky .bc-topbar-controls { flex-wrap:wrap; }
+          #root header.sticky .bc-global-search input { font-size:14px; }
+        }
+
     </style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
@@ -1435,7 +1513,7 @@
                 return <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
                     <header className="sticky top-0 z-40 bg-navy-900 text-white shadow-md"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
                         <div><h1 className="text-lg font-bold">BUILD<span className="text-emerald-400">Connect</span> · Worker Portal</h1><p className="mt-1 text-xs text-slate-300">Browse projects and apply for work</p></div>
-                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => {setNotificationsOpen(value => !value); if (authUser?.role === 'Worker') loadWorkerProjects();}} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="fixed right-3 top-[calc(env(safe-area-inset-top)+4.5rem)] z-[120] w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-6rem)] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-[min(20rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain">{notifications.length ? notifications.map(item => {
+                        <div className="flex items-center gap-3"><span className="hidden text-sm sm:inline">{authUser.name}</span><div className="relative"><button type="button" onClick={() => {setNotificationsOpen(value => !value); if (authUser?.role === 'Worker') loadWorkerProjects();}} aria-expanded={notificationsOpen} className="relative rounded-lg border border-navy-700 bg-navy-800 px-3 py-2 text-sm">Notifications {unreadNotifications > 0 && <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-xs text-white">{unreadNotifications}</span>}</button>{notificationsOpen && <div className="absolute right-0 top-full z-[120] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"><div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><button type="button" onClick={loadNotifications} className="text-xs text-emerald-700">Refresh</button></div><div className="max-h-80 overflow-y-auto">{notifications.length ? notifications.map(item => {
                             const linkedOffer = notificationOfferFor(item);
                             return <div key={item.id} className={`border-b px-3 py-3 ${item.is_read ? 'opacity-80' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}>
                                 <p className="text-xs font-semibold">{item.title}</p>
@@ -1631,9 +1709,9 @@
                                         <span>Notifications</span>
                                         {unreadNotifications > 0 && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-500"></span>}
                                     </button>
-                                    {notificationsOpen && <div className="fixed right-3 top-[calc(env(safe-area-inset-top)+4.5rem)] z-[110] w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-6rem)] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                                    {notificationsOpen && <div className="absolute right-0 top-full z-[110] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                                         <div className="flex items-center justify-between border-b p-3"><strong className="text-sm">Notifications</strong><span className="text-xs text-slate-500">{unreadNotifications} unread</span></div>
-                                        <div className="max-h-[min(20rem,calc(100dvh-8rem))] overflow-y-auto overscroll-contain">
+                                        <div className="max-h-80 overflow-y-auto">
                                             {notifications.length ? notifications.map(item => <button key={item.id} type="button" onClick={() => {markNotificationRead(item); if (item.kind === 'work_offer_response') setActiveTab('offers'); if (item.kind === 'site_issue_report') setActiveTab('sentinel');}} className={`block w-full border-b px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${item.is_read ? 'opacity-70' : 'bg-emerald-50/70 dark:bg-emerald-950/20'}`}>
                                                 <span className="block text-xs font-semibold">{item.title}</span><span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{item.body}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</span>
                                             </button>) : <p className="p-4 text-xs text-slate-500">No notifications yet.</p>}
