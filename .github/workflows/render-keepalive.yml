@@ -1,6 +1,8 @@
 name: Keep BUILDConnect awake
 
 on:
+  push:
+    branches: [main]
   schedule:
     # Keep the Render Free web service active; avoid the top of the hour.
     - cron: "2-59/10 * * * *"
