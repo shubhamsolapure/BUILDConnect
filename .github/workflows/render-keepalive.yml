@@ -17,12 +17,34 @@ concurrency:
 jobs:
   keepalive:
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
-      - name: Wake the Render web service
+      - name: Wake the Render web service and verify robots.txt
         shell: bash
         run: |
-          # Do not request /robots.txt here: Render's sleeping edge response
-          # to that path does not wake a Free service. The homepage request does.
-          curl --silent --show-error --output /dev/null --max-time 70 \
-            https://buildconnect-4pi1.onrender.com/ || true
+          set -euo pipefail
+          BASE_URL="https://buildconnect-4pi1.onrender.com"
+
+          # A homepage request wakes a sleeping Render Free service; /robots.txt
+          # alone does not. Require a real BUILDConnect page, not just any HTTP response.
+          HOME_STATUS="$(curl --silent --show-error --location             --output /tmp/buildconnect-home.html             --write-out '%{http_code}' --max-time 70 "$BASE_URL/")"
+          echo "Homepage HTTP status: $HOME_STATUS"
+          if [ "$HOME_STATUS" != "200" ] || ! grep -qi "BUILDConnect" /tmp/buildconnect-home.html; then
+            echo "::error::Homepage did not return the BUILDConnect page."
+            exit 1
+          fi
+
+          # Check the live file after waking the app. This catches Render's
+          # automatic 26-byte Disallow response if the service is still asleep.
+          curl --silent --show-error --location --fail --max-time 30             "$BASE_URL/robots.txt" --output /tmp/buildconnect-robots.txt
+          echo "Live robots.txt:"
+          cat /tmp/buildconnect-robots.txt
+
+          grep -Fqx "User-agent: Google-InspectionTool" /tmp/buildconnect-robots.txt
+          grep -Fqx "User-agent: Googlebot" /tmp/buildconnect-robots.txt
+          grep -Fqx "Allow: /" /tmp/buildconnect-robots.txt
+          if grep -Eq '^Disallow:[[:space:]]*/[[:space:]]*$' /tmp/buildconnect-robots.txt; then
+            echo "::error::robots.txt still contains a Disallow-all rule."
+            exit 1
+          fi
+          echo "robots.txt verification passed."
