@@ -1725,20 +1725,10 @@ def sitemap():
 
 @app.get('/robots.txt')
 def robots_txt():
-    # Keep the deployed policy explicit; do not depend on a copied/static file.
+    # Public site: allow all crawlers to fetch every path while diagnosing indexing.
     policy = (
-        "User-agent: Googlebot\n"
-        "Allow: /\n"
-        "Disallow: /api/\n\n"
-        "User-agent: Google-InspectionTool\n"
-        "Allow: /\n"
-        "Disallow: /api/\n\n"
-        "User-agent: Googlebot-Image\n"
-        "Allow: /\n"
-        "Disallow: /api/\n\n"
         "User-agent: *\n"
-        "Allow: /\n"
-        "Disallow: /api/\n\n"
+        "Allow: /\n\n"
         "Sitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n"
     )
     response = Response(policy, mimetype='text/plain')
