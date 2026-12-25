@@ -1725,9 +1725,14 @@ def sitemap():
 
 @app.get('/robots.txt')
 def robots_txt():
-    # Serve a real root-level robots.txt file so every request gets the exact
-    # same plain-text policy, independent of response-string formatting.
-    response = send_file(BASE_DIR / 'robots.txt', mimetype='text/plain', max_age=0)
+    # Keep the deployed policy explicit; do not depend on a copied/static file.
+    policy = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n\n"
+        "Sitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml\n"
+    )
+    response = Response(policy, mimetype='text/plain')
     response.headers['Cache-Control'] = 'no-store, no-cache, max-age=0, must-revalidate'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
