@@ -1727,6 +1727,15 @@ def sitemap():
 def robots_txt():
     # Keep the deployed policy explicit; do not depend on a copied/static file.
     policy = (
+        "User-agent: Googlebot\n"
+        "Allow: /\n"
+        "Disallow: /api/\n\n"
+        "User-agent: Google-InspectionTool\n"
+        "Allow: /\n"
+        "Disallow: /api/\n\n"
+        "User-agent: Googlebot-Image\n"
+        "Allow: /\n"
+        "Disallow: /api/\n\n"
         "User-agent: *\n"
         "Allow: /\n"
         "Disallow: /api/\n\n"
