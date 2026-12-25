@@ -1,17 +1,4 @@
-User-agent: Googlebot
-Allow: /
-Disallow: /api/
-
-User-agent: Google-InspectionTool
-Allow: /
-Disallow: /api/
-
-User-agent: Googlebot-Image
-Allow: /
-Disallow: /api/
-
 User-agent: *
 Allow: /
-Disallow: /api/
 
 Sitemap: https://buildconnect-4pi1.onrender.com/sitemap.xml
