@@ -568,7 +568,82 @@
           #root header.sticky .bc-global-search input { font-size:14px; }
         }
 
-    </style>
+    
+        /* BUILDConnect unified day/night theme layer */
+        html, body, #root { transition: background-color .22s ease, color .22s ease; }
+        html.dark { color-scheme:dark; background:#0b1220; }
+        html.dark body {
+          color:#e5edf6;
+          background:
+            radial-gradient(ellipse at 8% 3%,rgba(20,184,166,.09),transparent 34rem),
+            radial-gradient(ellipse at 96% 18%,rgba(59,130,246,.08),transparent 32rem),
+            linear-gradient(145deg,#0b1220 0%,#101b2b 52%,#0b1422 100%) !important;
+          background-attachment:fixed;
+        }
+        html.dark #root { color:#e5edf6; }
+        html.dark #root .bg-white,
+        html.dark #root .bg-slate-50,
+        html.dark #root .bg-gray-50,
+        html.dark #root .bg-slate-100,
+        html.dark #root .bg-gray-100 {
+          background-color:#172437 !important;
+          background-image:linear-gradient(145deg,#1a2a3e,#142235) !important;
+        }
+        html.dark #root .text-slate-900,
+        html.dark #root .text-slate-800,
+        html.dark #root .text-gray-900,
+        html.dark #root .text-gray-800,
+        html.dark #root h1, html.dark #root h2, html.dark #root h3,
+        html.dark #root label { color:#edf4fb; }
+        html.dark #root .text-slate-700,
+        html.dark #root .text-gray-700 { color:#cbd8e6 !important; }
+        html.dark #root .text-slate-600,
+        html.dark #root .text-gray-600 { color:#b5c4d5 !important; }
+        html.dark #root .text-slate-500,
+        html.dark #root .text-gray-500 { color:#9aacc0 !important; }
+        html.dark #root .border,
+        html.dark #root .border-slate-100,
+        html.dark #root .border-slate-200,
+        html.dark #root .border-gray-200,
+        html.dark #root .border-slate-300 { border-color:#304258 !important; }
+        html.dark #root input:not([type=checkbox]):not([type=radio]):not([type=range]),
+        html.dark #root select, html.dark #root textarea,
+        html.dark #root .bc-global-search input {
+          color:#e5edf6 !important; background:#101d2d !important;
+          border-color:#3a5068 !important;
+        }
+        html.dark #root input::placeholder,
+        html.dark #root textarea::placeholder { color:#8295aa !important; }
+        html.dark #root nav.sticky,
+        html.dark #root header.sticky {
+          background:rgba(13,25,40,.94) !important;
+          border-color:#26394e !important;
+        }
+        html.dark #root th { color:#d7e3ef !important; background:#1b2b40 !important; }
+        html.dark #root td { color:#d0dce8; border-color:#304258 !important; }
+        html.dark #root .bc-admin-tools {
+          background:#172437 !important; border-color:#304258 !important;
+        }
+        html.dark #root .bc-admin-tools > summary { color:#e5edf6 !important; }
+        html.dark #root .bc-dashboard-overview { background-color:#142235 !important; }
+        html.dark #root .bc-metric-card,
+        html.dark #root article.rounded-xl,
+        html.dark #root .rounded-xl.border,
+        html.dark #root .rounded-2xl.border,
+        html.dark #root .rounded-3xl.border {
+          background-color:#172437;
+          border-color:#304258 !important;
+          box-shadow:0 8px 24px rgba(0,0,0,.2);
+        }
+        html.dark #root button.bg-white,
+        html.dark #root a.bg-white { color:#e5edf6 !important; }
+        html.dark #root .hover\\:bg-slate-50:hover,
+        html.dark #root .hover\\:bg-gray-50:hover { background-color:#22354b !important; }
+        html.dark #root .bc-topbar-inner { color:#e5edf6; }
+        @media (prefers-reduced-motion:reduce) {
+          html, body, #root { transition:none !important; }
+        }
+</style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
     <div id="root" class="min-h-full flex flex-col"></div>
@@ -788,8 +863,11 @@
                 } catch (e) { setApprovalError(e.message); }
             };
 
-            // Theme state
-            const [darkMode, setDarkMode] = useState(false);
+            // Theme preference persists across reloads; default to the saved preference.
+            const [darkMode, setDarkMode] = useState(() => {
+                try { return localStorage.getItem('bc-theme') === 'dark'; }
+                catch (error) { return false; }
+            });
             
             // User Role state
             const [role, setRole] = useState('Homeowner'); // Homeowner, Engineer, Contractor, Worker, Supplier, Admin
@@ -1471,13 +1549,14 @@
                     });
             }, [projects, workers, surplus, issues, serverReady, authUser]);
 
-            // Dark Mode toggle side effect
+            // Apply and persist the selected theme across the entire application.
             useEffect(() => {
-                if (darkMode) {
-                    document.documentElement.classList.add('dark');
-                } else {
-                    document.documentElement.classList.remove('dark');
-                }
+                const root = document.documentElement;
+                root.classList.toggle('dark', darkMode);
+                root.style.colorScheme = darkMode ? 'dark' : 'light';
+                try { localStorage.setItem('bc-theme', darkMode ? 'dark' : 'light'); } catch (error) {}
+                const themeMeta = document.querySelector('meta[name="theme-color"]');
+                if (themeMeta) themeMeta.setAttribute('content', darkMode ? '#0b1220' : '#102A43');
             }, [darkMode]);
 
             // Toast Trigger Helper
