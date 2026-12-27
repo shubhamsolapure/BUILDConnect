@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    # Keep the Render Free web service active; avoid the top of the hour.
+    # Run every 10 minutes, avoiding the top of the hour.
     - cron: "2-59/10 * * * *"
   workflow_dispatch:
 
@@ -19,32 +19,62 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 3
     steps:
-      - name: Wake the Render web service and verify robots.txt
+      - name: Wake Render and verify public crawl endpoints
         shell: bash
         run: |
           set -euo pipefail
           BASE_URL="https://buildconnect-4pi1.onrender.com"
 
-          # A homepage request wakes a sleeping Render Free service; /robots.txt
-          # alone does not. Require a real BUILDConnect page, not just any HTTP response.
-          HOME_STATUS="$(curl --silent --show-error --location             --output /tmp/buildconnect-home.html             --write-out '%{http_code}' --max-time 70 "$BASE_URL/")"
+          HOME_STATUS="$(curl --silent --show-error --location \
+            --output /tmp/buildconnect-home.html \
+            --write-out '%{http_code}' --max-time 70 "$BASE_URL/")"
           echo "Homepage HTTP status: $HOME_STATUS"
           if [ "$HOME_STATUS" != "200" ] || ! grep -qi "BUILDConnect" /tmp/buildconnect-home.html; then
             echo "::error::Homepage did not return the BUILDConnect page."
             exit 1
           fi
 
-          # Check the live file after waking the app. This catches Render's
-          # automatic 26-byte Disallow response if the service is still asleep.
-          curl --silent --show-error --location --fail --max-time 30             "$BASE_URL/robots.txt" --output /tmp/buildconnect-robots.txt
-          echo "Live robots.txt:"
+          ROBOTS_STATUS="$(curl --silent --show-error --location \
+            --output /tmp/buildconnect-robots.txt \
+            --write-out '%{http_code}' --max-time 30 "$BASE_URL/robots.txt")"
+          echo "robots.txt HTTP status: $ROBOTS_STATUS"
           cat /tmp/buildconnect-robots.txt
-
-          grep -Fqx "User-agent: Google-InspectionTool" /tmp/buildconnect-robots.txt
-          grep -Fqx "User-agent: Googlebot" /tmp/buildconnect-robots.txt
-          grep -Fqx "Allow: /" /tmp/buildconnect-robots.txt
-          if grep -Eq '^Disallow:[[:space:]]*/[[:space:]]*$' /tmp/buildconnect-robots.txt; then
-            echo "::error::robots.txt still contains a Disallow-all rule."
+          if [ "$ROBOTS_STATUS" != "200" ]; then
+            echo "::error::robots.txt did not return HTTP 200."
             exit 1
           fi
-          echo "robots.txt verification passed."
+
+          # A standard wildcard rule is valid for Googlebot and other crawlers.
+          if ! grep -Eiq '^User-agent:[[:space:]]*\*([[:space:]]*)$|^User-agent:[[:space:]]*Googlebot([[:space:]]*)$' /tmp/buildconnect-robots.txt; then
+            echo "::error::robots.txt has no wildcard or Googlebot user-agent rule."
+            exit 1
+          fi
+          if ! grep -Eiq '^Allow:[[:space:]]*/[[:space:]]*$' /tmp/buildconnect-robots.txt; then
+            echo "::error::robots.txt does not explicitly allow site crawling."
+            exit 1
+          fi
+          if grep -Eiq '^Disallow:[[:space:]]*/[[:space:]]*$' /tmp/buildconnect-robots.txt; then
+            echo "::error::robots.txt contains a disallow-all rule."
+            exit 1
+          fi
+
+          SITEMAP_URL="$BASE_URL/sitemap.xml"
+          SITEMAP_STATUS="$(curl --silent --show-error --location \
+            --output /tmp/buildconnect-sitemap.xml \
+            --write-out '%{http_code}' --max-time 30 "$SITEMAP_URL")"
+          echo "Sitemap URL: $SITEMAP_URL"
+          echo "Sitemap HTTP status: $SITEMAP_STATUS"
+          if [ "$SITEMAP_STATUS" != "200" ]; then
+            echo "::error::Sitemap did not return HTTP 200."
+            exit 1
+          fi
+          if ! grep -Eiq '<(urlset|sitemapindex)([[:space:]>])' /tmp/buildconnect-sitemap.xml; then
+            echo "::error::Sitemap response is not a recognizable sitemap XML document."
+            exit 1
+          fi
+          if ! grep -Fq "$BASE_URL/" /tmp/buildconnect-sitemap.xml; then
+            echo "::error::Sitemap does not contain the BUILDConnect homepage URL."
+            exit 1
+          fi
+
+          echo "Homepage, robots.txt, and sitemap checks passed."
